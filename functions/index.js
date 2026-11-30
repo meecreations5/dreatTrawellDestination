@@ -1943,3 +1943,5 @@ exports.brevoEmailWebhook = onRequest(
     res.status(500).send("Webhook processing failed");
   }
   });
+
+Object.assign(exports, require('./agentImport.cjs'));
