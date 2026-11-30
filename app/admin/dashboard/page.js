@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { collection, onSnapshot } from "firebase/firestore";
+import { createSnapshotRows } from "@/lib/snapshotRows.mjs";
 import {
   Activity,
   AlertTriangle,
@@ -159,6 +160,8 @@ export default function AdminDashboardGraph() {
   );
   const authLoggedRef = useRef(false);
 
+  const sessionUid = user?.uid || user?.id || "";
+  const sessionActive = Boolean(sessionUid && user?.active !== false);
   const range = scope.dateRange || "30d";
   const [activeTab, setActiveTab] = useState("overview");
 
@@ -214,7 +217,10 @@ export default function AdminDashboardGraph() {
   ========================== */
 
   useEffect(() => {
-    if (!user) return;
+    setLeads([]);
+    setEngagements([]);
+    setTravelAgents([]);
+    if (!sessionActive || loading) { setDataLoading(false); return; }
 
     setDataLoading(true);
     setDashboardError("");
@@ -253,27 +259,18 @@ export default function AdminDashboardGraph() {
       setDataLoading(false);
     };
 
+    const projectLeads = createSnapshotRows();
+    const projectEngagements = createSnapshotRows();
+    const projectAgents = createSnapshotRows();
     const unsubLeads = onSnapshot(
       collection(db, LEADS_COLLECTION),
       snap => {
-        const allRows = snap.docs.map(docSnap => ({
-          id: docSnap.id,
-          ...docSnap.data()
-        }));
+        const allRows = projectLeads(snap);
 
         const activeRows = getActiveLeads(allRows).sort((a, b) => {
           const ad = getLeadDate(a)?.getTime() || 0;
           const bd = getLeadDate(b)?.getTime() || 0;
           return bd - ad;
-        });
-
-        console.log("[Management Dashboard Lead Filter]", {
-          firestoreTotal: allRows.length,
-          activeUsed: activeRows.length,
-          deletedExcluded: allRows.length - activeRows.length,
-          deletedLeadCodes: allRows
-            .filter(isDeletedLead)
-            .map(lead => lead.leadCode || lead.id)
         });
 
         setLeads(activeRows);
@@ -285,11 +282,7 @@ export default function AdminDashboardGraph() {
     const unsubEngagements = onSnapshot(
       collection(db, ENGAGEMENT_COLLECTION),
       snap => {
-        const rows = snap.docs
-          .map(docSnap => ({
-            id: docSnap.id,
-            ...docSnap.data()
-          }))
+        const rows = projectEngagements(snap)
           .sort((a, b) => {
             const ad = getEngagementDate(a)?.getTime() || 0;
             const bd = getEngagementDate(b)?.getTime() || 0;
@@ -305,10 +298,7 @@ export default function AdminDashboardGraph() {
     const unsubTravelAgents = onSnapshot(
       collection(db, TRAVEL_AGENTS_COLLECTION),
       snap => {
-        const rows = snap.docs.map(docSnap => ({
-          id: docSnap.id,
-          ...docSnap.data()
-        }));
+        const rows = projectAgents(snap);
 
         setTravelAgents(rows);
         markLoaded("travelAgents");
@@ -322,7 +312,7 @@ export default function AdminDashboardGraph() {
       unsubEngagements();
       unsubTravelAgents();
     };
-  }, [user]);
+  }, [sessionUid, sessionActive, loading]);
 
   /* =========================
      BASE MEMOS

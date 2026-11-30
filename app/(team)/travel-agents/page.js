@@ -1,9 +1,12 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
   collection,
+  documentId,
+  limit,
+  where,
   onSnapshot,
   orderBy,
   query
@@ -29,6 +32,7 @@ import {
 } from "lucide-react";
 
 import { db } from "@/lib/firebase";
+import { createSnapshotRows } from "@/lib/snapshotRows.mjs";
 import { useAuth } from "@/hooks/useAuth";
 import {
   getTravelAgentStatusMeta,
@@ -939,7 +943,12 @@ function AgentTable({
 export default function UserTravelAgentsPage() {
   const { user, loading } = useAuth();
 
+  const sessionUid = user?.uid || user?.id || "";
+  const sessionActive = Boolean(sessionUid && user?.active !== false);
   const [agents, setAgents] = useState([]);
+  const [directoryOwner, setDirectoryOwner] = useState("");
+  const [directoryLimit, setDirectoryLimit] = useState(200);
+  const [directoryPartial, setDirectoryPartial] = useState(true);
   const [engagements, setEngagements] = useState([]);
   const [leads, setLeads] = useState([]);
 
@@ -968,26 +977,27 @@ export default function UserTravelAgentsPage() {
   const [pageSize, setPageSize] = useState(12);
 
   const agentRefs = useRef({});
+  const deferredFilters = useDeferredValue(filters);
+
+  useEffect(() => { setDirectoryLimit(200); }, [sessionUid]);
 
   useEffect(() => {
     if (loading) return;
 
-    if (!user) {
+    setAgents([]); setDirectoryOwner(""); setError("");
+    if (!sessionActive) {
       setLoadingAgents(false);
       return;
     }
 
     setLoadingAgents(true);
 
+    const project = createSnapshotRows();
     const unsub = onSnapshot(
-      collection(db, "travelAgents"),
+      query(collection(db, "travelAgents"), orderBy(documentId()), ...(directoryLimit ? [limit(directoryLimit)] : [])),
       snap => {
-        setAgents(
-          snap.docs.map(doc => ({
-            id: doc.id,
-            ...doc.data()
-          }))
-        );
+        setDirectoryPartial(Boolean(directoryLimit && snap.size >= directoryLimit));
+        setAgents(project(snap)); setDirectoryOwner(sessionUid);
 
         setLoadingAgents(false);
       },
@@ -999,78 +1009,46 @@ export default function UserTravelAgentsPage() {
     );
 
     return () => unsub();
-  }, [user, loading]);
+  }, [sessionUid, sessionActive, loading, directoryLimit]);
 
+  const agentIdsKey = JSON.stringify(directoryOwner === sessionUid ? agents.map(row => row.id).sort() : []);
   useEffect(() => {
-    if (loading) return;
-
-    if (!user) {
-      setLoadingEngagements(false);
-      return;
+    setEngagements([]); setLeads([]);
+    if (!sessionActive) { setLoadingEngagements(false); setLoadingLeads(false); return; }
+    if (loading || loadingAgents || directoryOwner !== sessionUid) { setLoadingEngagements(false); setLoadingLeads(false); return; }
+    const ids = JSON.parse(agentIdsKey);
+    if (!ids.length) { setLoadingEngagements(false); setLoadingLeads(false); return; }
+    setLoadingEngagements(true); setLoadingLeads(true);
+    let active = true;
+    const subscriptions = [];
+    function listen(name, publish, setBusy, ordered) {
+      const base = collection(db, name);
+      const queries = [];
+      if (!directoryLimit) queries.push(ordered ? query(base, orderBy("createdAt", "desc")) : base);
+      else for (let i = 0; i < ids.length; i += 30) queries.push(query(base, where("agentId", "in", ids.slice(i, i + 30))));
+      const batches = new Map();
+      let failed = false;
+      queries.forEach((q, index) => {
+        const project = createSnapshotRows();
+        subscriptions.push(onSnapshot(q, snap => {
+          if (!active || failed) return;
+          batches.set(index, project(snap));
+          if (batches.size !== queries.length) return;
+          const rows = [...new Map([...batches.values()].flat().map(row => [row.id, row])).values()];
+          // Preserve the original order for lead-city selection and ties.
+          rows.sort((a,b) => (ordered ? toMillis(b.createdAt) - toMillis(a.createdAt) : 0) || (a.id < b.id ? (ordered ? 1 : -1) : a.id > b.id ? (ordered ? -1 : 1) : 0));
+          publish(name === "leads" ? rows.filter(row => !isDeletedLead(row)) : rows.filter(row => !ordered || Object.prototype.hasOwnProperty.call(row, "createdAt")));
+          setBusy(false);
+        }, err => {
+          if (!active) return;
+          failed = true; publish([]); setError(`Unable to load ${name}: ${err.message || "query failed"}`); setBusy(false);
+        }));
+      });
     }
-
-    setLoadingEngagements(true);
-
-    const q = query(
-      collection(db, "engagements"),
-      orderBy("createdAt", "desc")
-    );
-
-    const unsub = onSnapshot(
-      q,
-      snap => {
-        setEngagements(
-          snap.docs.map(doc => ({
-            id: doc.id,
-            ...doc.data()
-          }))
-        );
-
-        setLoadingEngagements(false);
-      },
-      err => {
-        console.error("Engagements load error:", err);
-        setError("Unable to load engagements.");
-        setLoadingEngagements(false);
-      }
-    );
-
-    return () => unsub();
-  }, [user, loading]);
-
-  useEffect(() => {
-    if (loading) return;
-
-    if (!user) {
-      setLoadingLeads(false);
-      return;
-    }
-
-    setLoadingLeads(true);
-
-    const unsub = onSnapshot(
-      collection(db, "leads"),
-      snap => {
-        setLeads(
-          snap.docs
-            .map(doc => ({
-              id: doc.id,
-              ...doc.data()
-            }))
-            .filter(lead => !isDeletedLead(lead))
-        );
-
-        setLoadingLeads(false);
-      },
-      err => {
-        console.error("Leads load error:", err);
-        setError("Unable to load leads.");
-        setLoadingLeads(false);
-      }
-    );
-
-    return () => unsub();
-  }, [user, loading]);
+    listen("engagements", setEngagements, setLoadingEngagements, true);
+    listen("leads", setLeads, setLoadingLeads, false);
+    return () => { active = false; subscriptions.forEach(stop => stop()); };
+  }, [sessionUid, sessionActive, loading, loadingAgents, agentIdsKey, directoryLimit, directoryOwner]);
 
   const scopedAgents = useMemo(() => {
     return agents;
@@ -1172,6 +1150,7 @@ export default function UserTravelAgentsPage() {
   }, [scopedAgents, lastEngagementMap, leadMetaMap]);
 
   const filteredAgents = useMemo(() => {
+    const search = normalize(deferredFilters.search);
     return scopedAgents.filter(agent => {
       const last = lastEngagementMap[agent.id];
       const meta = leadMetaMap[agent.id] || {};
@@ -1179,7 +1158,6 @@ export default function UserTravelAgentsPage() {
       const city = getAgentCity(agent, meta);
       const primarySpoc = getPrimarySpoc(agent);
 
-      const search = normalize(filters.search);
 
       if (search) {
         const searchableText = [
@@ -1208,49 +1186,49 @@ export default function UserTravelAgentsPage() {
       }
 
       if (
-        filters.status !== "all" &&
-        normalizeTravelAgentStatus(agent.status, agent.active) !== filters.status
+        deferredFilters.status !== "all" &&
+        normalizeTravelAgentStatus(agent.status, agent.active) !== deferredFilters.status
       ) {
         return false;
       }
 
-      if (filters.potential !== "all" && normalizeTravelAgentPotential(agent) !== filters.potential) return false;
-      if (!matchesLocation(getTravelAgentLocationParts(agent), filters)) return false;
+      if (deferredFilters.potential !== "all" && normalizeTravelAgentPotential(agent) !== deferredFilters.potential) return false;
+      if (!matchesLocation(getTravelAgentLocationParts(agent), deferredFilters)) return false;
 
-      if (filters.engagement === "zero_engagement" && last) return false;
-      if (filters.engagement === "unassigned" && isTravelAgentAssigned(agent)) return false;
+      if (deferredFilters.engagement === "zero_engagement" && last) return false;
+      if (deferredFilters.engagement === "unassigned" && isTravelAgentAssigned(agent)) return false;
 
-      if (filters.engagement === "engaged" && !last) {
+      if (deferredFilters.engagement === "engaged" && !last) {
         return false;
       }
 
       if (
-        filters.engagement === "not_engaged" &&
+        deferredFilters.engagement === "not_engaged" &&
         last &&
         !isStaleEngagement(last)
       ) {
         return false;
       }
 
-      if (filters.engagement === "high_leads" && leadCount < 5) {
+      if (deferredFilters.engagement === "high_leads" && leadCount < 5) {
         return false;
       }
 
       if (
-        filters.channel !== "all" &&
-        normalize(last?.channel) !== normalize(filters.channel)
+        deferredFilters.channel !== "all" &&
+        normalize(last?.channel) !== normalize(deferredFilters.channel)
       ) {
         return false;
       }
 
       return true;
     });
-  }, [scopedAgents, filters, lastEngagementMap, leadMetaMap]);
+  }, [scopedAgents, deferredFilters, lastEngagementMap, leadMetaMap]);
 
   const sortedAgents = useMemo(() => {
     const list = [...filteredAgents];
 
-    if (filters.sortBy === "agency_az") {
+    if (deferredFilters.sortBy === "agency_az") {
       list.sort((a, b) =>
         String(a.agencyName || "").localeCompare(
           String(b.agencyName || ""),
@@ -1260,7 +1238,7 @@ export default function UserTravelAgentsPage() {
       );
     }
 
-    if (filters.sortBy === "agency_za") {
+    if (deferredFilters.sortBy === "agency_za") {
       list.sort((a, b) =>
         String(b.agencyName || "").localeCompare(
           String(a.agencyName || ""),
@@ -1270,7 +1248,7 @@ export default function UserTravelAgentsPage() {
       );
     }
 
-    if (filters.sortBy === "recently_engaged") {
+    if (deferredFilters.sortBy === "recently_engaged") {
       list.sort((a, b) => {
         return (
           toMillis(lastEngagementMap[b.id]?.createdAt) -
@@ -1279,7 +1257,7 @@ export default function UserTravelAgentsPage() {
       });
     }
 
-    if (filters.sortBy === "oldest_engaged") {
+    if (deferredFilters.sortBy === "oldest_engaged") {
       list.sort((a, b) => {
         const aTime = toMillis(lastEngagementMap[a.id]?.createdAt);
         const bTime = toMillis(lastEngagementMap[b.id]?.createdAt);
@@ -1292,7 +1270,7 @@ export default function UserTravelAgentsPage() {
       });
     }
 
-    if (filters.sortBy === "needs_followup") {
+    if (deferredFilters.sortBy === "needs_followup") {
       list.sort((a, b) => {
         const aLast = lastEngagementMap[a.id];
         const bLast = lastEngagementMap[b.id];
@@ -1304,7 +1282,7 @@ export default function UserTravelAgentsPage() {
       });
     }
 
-    if (filters.sortBy === "most_leads") {
+    if (deferredFilters.sortBy === "most_leads") {
       list.sort((a, b) => {
         const aCount = leadMetaMap[a.id]?.count || 0;
         const bCount = leadMetaMap[b.id]?.count || 0;
@@ -1314,7 +1292,7 @@ export default function UserTravelAgentsPage() {
     }
 
     return list;
-  }, [filteredAgents, filters.sortBy, lastEngagementMap, leadMetaMap]);
+  }, [filteredAgents, deferredFilters.sortBy, lastEngagementMap, leadMetaMap]);
 
   const latestEngagedAgent = useMemo(() => {
     let latestAgent = null;
@@ -1446,6 +1424,7 @@ export default function UserTravelAgentsPage() {
   const isPageLoading =
     loading ||
     loadingAgents ||
+    (sessionActive && directoryOwner !== sessionUid && !error) ||
     loadingEngagements ||
     loadingLeads;
 
@@ -1464,6 +1443,7 @@ export default function UserTravelAgentsPage() {
   return (
     <main className="min-h-screen bg-gray-50">
       <div className="mx-auto max-w-9xl space-y-5 px-4 py-6">
+        {directoryPartial && <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Showing a loaded subset of the directory. Search, filters, sort and statistics apply to these records only. <button type="button" className="underline mr-3" onClick={() => setDirectoryLimit(n => n + 200)}>Load 200 more</button><button type="button" className="underline" onClick={() => setDirectoryLimit(0)}>Search complete directory</button></div>}
         {/* HEADER */}
         <div className="rounded-3xl bg-gradient-to-br from-blue-600 via-blue-700 to-indigo-700 p-5">
           <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">

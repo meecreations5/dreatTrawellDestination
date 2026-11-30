@@ -1,0 +1,8 @@
+# Release 1 follow-up (staging only)
+Base: DreamTrawell_Release1_Incremental_Staging_20261130.zip.
+- Admin: full directory export reads 200 records at a time, independent of UI pagination; filtered export remains available after full directory loading. Full export is not filtered, still reads every record, and builds CSV in browser memory. Concurrent updates mean it is not a point-in-time snapshot.
+- User dashboard: OR queries combine overlapping owner/assignee queries (11 initial requests become 6 when supported). Individual-query fallback preserves compatibility with deployed rules. Existing attribution and metrics remain unchanged.
+- Shared Telecalling: reset agent/executive/selection and handover state when authenticated identity changes. No queue semantics changed.
+- Read-only staging audit: with Firebase Admin dependencies and staging ADC credentials configured, run `DT_AUDIT_PROJECT=your-staging-project DT_AUDIT_CONFIRM=your-staging-project node scripts/audit-agent-indexes.mjs`. Counts legacy assignment records, missing fields and contactable queues without writing or printing individual agent data. It reads all agent documents in pages of 200 and incurs Firestore reads. Not executed here.
+- Tests: see npm run test:all. Production build blocked by missing Next.js dependencies. No live data or rules changed.
+- Not complete: canonical field migration, indexed full search, bounded User Front and Telecalling queues, dashboard aggregation, role permission reconciliation, composite indexes and load tests. Existing full listeners retained to avoid incomplete historical lists. Actual deployed Firestore rules, indexes and staging data audit are required before activating new query schema. Do not deploy as final Release 1.

@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { collection, getDocs, query, where } from "firebase/firestore";
+import { collection, getDocs, query, where, or, orderBy, documentId, limit, startAfter } from "firebase/firestore";
 import { Building2, CalendarClock, CheckCircle2, ExternalLink, Mail, Phone, RefreshCcw, Search, Users } from "lucide-react";
+import { readCursorPages } from "@/lib/readCursorPages.mjs";
 import { db } from "@/lib/firebase";
 import { useAuth } from "@/hooks/useAuth";
 import { canAccess, canAccessRecord } from "@/lib/rolePermissions";
@@ -31,13 +32,14 @@ export default function MyTravelAgentsPage() {
   const [error, setError] = useState("");
   const [refresh, setRefresh] = useState(0);
   const [search, setSearch] = useState("");
+  const deferredSearch = useDeferredValue(search);
   const [view, setView] = useState("all");
   const [page, setPage] = useState(1);
   const authorised = Boolean(user?.active !== false && canAccess(user, "travel_agents.view"));
 
   useEffect(() => {
     if (authLoading) return;
-    if (!user || !authorised) { setLoading(false); return; }
+    if (!user || !authorised) { setAgents([]); setLoading(false); return; }
     let live = true;
     const uid = clean(user.uid || user.id);
     const email = clean(user.email || user.workEmail || user.officialEmail).toLowerCase();
@@ -50,13 +52,31 @@ export default function MyTravelAgentsPage() {
       email && ["relationshipManagerEmail", email]
     ].filter(Boolean);
     if (!filters.length) { setError("Your CRM user needs a valid UID or email before agent assignments can be displayed."); setLoading(false); return; }
-    setLoading(true); setError("");
-    Promise.allSettled(filters.map(([field,value]) => getDocs(query(collection(db, "travelAgents"), where(field, "==", value)))))
+    setLoading(true); setError(""); setAgents([]);
+    const base = collection(db, "travelAgents");
+    const conditions = filters.map(([field,value]) => where(field, "==", value));
+    const readBounded = async condition => {
+      const docs = await readCursorPages(async (cursor, size) => {
+        const constraints = [condition, orderBy(documentId()), limit(size)];
+        if (cursor) constraints.push(startAfter(cursor));
+        return (await getDocs(query(base, ...constraints))).docs;
+      }, { isCurrent: () => live });
+      return { docs: docs || [] };
+    };
+    const read = async () => {
+      try {
+        const result = await readBounded(conditions.length === 1 ? conditions[0] : or(...conditions));
+        return [{ status: "fulfilled", value: result }];
+      } catch {
+        return Promise.allSettled(conditions.map(readBounded));
+      }
+    };
+    read()
       .then(results => {
         if (!live) return;
         const records = new Map();
         results.forEach(result => {
-          if (result.status === "fulfilled") result.value.docs.forEach(d => records.set(d.id, { id: d.id, ...d.data() }));
+          if (result.status === "fulfilled") result.value.docs.forEach(d => records.set(d.id, { ...d.data(), id: d.id }));
         });
         const failed = results.filter(r => r.status === "rejected");
         if (failed.length === results.length) setError(failed[0]?.reason?.message || "Unable to read assigned agents. Check Firestore permissions.");
@@ -70,11 +90,11 @@ export default function MyTravelAgentsPage() {
 
   const filtered = useMemo(() => agents.filter(agent => {
     const contact = getPreferredTelecallingContact(agent);
-    const term = search.trim().toLowerCase();
+    const term = deferredSearch.trim().toLowerCase();
     if (view === "introduction" && clean(agent.telecallerHandoffAt) === "" && clean(agent.handoffStatus) === "") return false;
     if (["overdue","today","upcoming"].includes(view) && dueBucket(agent) !== view) return false;
     return !term || [agent.agencyName, agent.name, agent.agentCode, contact.name, contact.phone, contact.email, agent.address?.city].some(value => clean(value).toLowerCase().includes(term));
-  }), [agents, search, view]);
+  }), [agents, deferredSearch, view]);
   const pageCount = Math.max(1, Math.ceil(filtered.length / 40));
   const safePage = Math.min(page, pageCount);
   const visible = filtered.slice((safePage - 1) * 40, safePage * 40);

@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import {
   collection,
   getDocs,
-  onSnapshot,
+  or,
   query,
   where
 } from "firebase/firestore";
@@ -339,6 +339,20 @@ async function safeGetDocs(q) {
   }
 }
 
+// OR queries avoid charging for the same document in overlapping owner queries.
+// Older security rules may reject the union; preserve the original query scope.
+async function scopedUnion(name, fields, uid) {
+  const ref = collection(db, name);
+  const clauses = fields.map(field => where(field, "==", uid));
+  try {
+    const snap = await getDocs(query(ref, or(...clauses)));
+    return snap.docs.map(doc => ({ ...doc.data(), id: doc.id }));
+  } catch (error) {
+    console.warn("Dashboard union unavailable; using individual queries", name, error.code);
+    return mergeById(...await Promise.all(clauses.map(clause => safeGetDocs(query(ref, clause)))));
+  }
+}
+
 function mergeById(...lists) {
   const map = new Map();
 
@@ -632,104 +646,19 @@ export default function TeamDashboardGraph() {
 
       const uid = user.uid;
 
-      const [
-        assignedToLeads,
-        assignedToUidLeads,
-        createdByLeads,
-        ownerUidLeads,
-        createdByEngagements,
-        ownerEngagements,
-        createdAgentRows,
-        assignedAgentRows,
-        assignedWorkTasks,
-        performedWorkEvents,
-        assignedEngagementTasks
-      ] = await Promise.all([
-        safeGetDocs(
-          query(
-            collection(db, "leads"),
-            where("assignedTo", "==", uid)
-          )
-        ),
-        safeGetDocs(
-          query(
-            collection(db, "leads"),
-            where("assignedToUid", "==", uid)
-          )
-        ),
-        safeGetDocs(
-          query(
-            collection(db, "leads"),
-            where("createdByUid", "==", uid)
-          )
-        ),
-        safeGetDocs(
-          query(
-            collection(db, "leads"),
-            where("ownerUid", "==", uid)
-          )
-        ),
-        safeGetDocs(
-          query(
-            collection(db, "engagements"),
-            where("createdByUid", "==", uid)
-          )
-        ),
-        safeGetDocs(
-          query(
-            collection(db, "engagements"),
-            where("ownerUid", "==", uid)
-          )
-        ),
-        safeGetDocs(
-          query(
-            collection(db, "travelAgents"),
-            where("createdByUid", "==", uid)
-          )
-        ),
-        safeGetDocs(
-          query(
-            collection(db, "travelAgents"),
-            where("assignedToUid", "==", uid)
-          )
-        ),
-        safeGetDocs(
-          query(
-            collection(db, "workTasks"),
-            where("assignedToUid", "==", uid)
-          )
-        ),
-        safeGetDocs(
-          query(
-            collection(db, "workActivityEvents"),
-            where("performedByUid", "==", uid)
-          )
-        ),
-        safeGetDocs(
-          query(
-            collection(db, "engagementTasks"),
-            where("assignedToUid", "==", uid)
-          )
-        )
+      const [leadRows, engagementRows, agentRows, assignedWorkTasks,
+        performedWorkEvents, assignedEngagementTasks] = await Promise.all([
+        scopedUnion("leads", ["assignedTo", "assignedToUid", "createdByUid", "ownerUid"], uid),
+        scopedUnion("engagements", ["createdByUid", "ownerUid"], uid),
+        scopedUnion("travelAgents", ["createdByUid", "assignedToUid"], uid),
+        safeGetDocs(query(collection(db, "workTasks"), where("assignedToUid", "==", uid))),
+        safeGetDocs(query(collection(db, "workActivityEvents"), where("performedByUid", "==", uid))),
+        safeGetDocs(query(collection(db, "engagementTasks"), where("assignedToUid", "==", uid)))
       ]);
-
       if (!active) return;
-
-      const mergedLeads = mergeById(
-        assignedToLeads,
-        assignedToUidLeads,
-        createdByLeads,
-        ownerUidLeads
-      );
-
-      const mergedEngagements = mergeById(
-        createdByEngagements,
-        ownerEngagements
-      );
-
-      setLeads(mergedLeads);
-      setEngagements(mergedEngagements);
-      setTravelAgents(mergeById(createdAgentRows, assignedAgentRows));
+      setLeads(leadRows);
+      setEngagements(engagementRows);
+      setTravelAgents(agentRows);
       setWorkTasks(assignedWorkTasks);
       setWorkEvents(performedWorkEvents);
       setEngagementTasks(assignedEngagementTasks);

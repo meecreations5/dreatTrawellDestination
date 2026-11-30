@@ -1,4 +1,7 @@
 "use client";
+import { useState } from "react";
+import { collection, documentId, getDocsFromServer, limit, orderBy, query, startAfter } from "firebase/firestore";
+import { db } from "@/lib/firebase";
 
 const FIELD_ORDER = [
   "id",
@@ -246,14 +249,33 @@ const downloadCsv = (filename, rows) => {
   URL.revokeObjectURL(url);
 };
 
-export default function TravelAgentExportCSV({ agents = [] }) {
-  const exportData = () => {
-    if (!agents.length) {
+export default function TravelAgentExportCSV({ agents = [], fullDirectory = false }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const exportData = async () => {
+    if (busy) return;
+    setBusy(true); setError("");
+    try {
+    const exportRows = [];
+    if (fullDirectory) {
+      let cursor;
+      for (;;) {
+        const constraints = [orderBy(documentId()), limit(200)];
+        if (cursor) constraints.push(startAfter(cursor));
+        const snap = await getDocsFromServer(query(collection(db, "travelAgents"), ...constraints));
+        for (const doc of snap.docs) exportRows.push(buildExportRow({ ...doc.data(), id: doc.id }));
+        if (snap.size < 200) break;
+        cursor = snap.docs.at(-1);
+      }
+    } else {
+      for (const agent of agents) exportRows.push(buildExportRow(agent));
+    }
+    if (!exportRows.length) {
       alert("No travel agents to export");
       return;
     }
 
-    const exportRows = agents.map(agent => buildExportRow(agent));
+
 
     const dynamicHeaders = Array.from(
       new Set(exportRows.flatMap(row => Object.keys(row)))
@@ -276,18 +298,22 @@ export default function TravelAgentExportCSV({ agents = [] }) {
     const today = new Date().toISOString().slice(0, 10);
 
     downloadCsv(
-      `travel-agents-export-${today}.csv`,
+      `travel-agents-${fullDirectory ? "full" : "filtered"}-${today}.csv`,
       csvRows.join("\n")
     );
+    } catch (err) {
+      setError(err?.message || "CSV export failed. Please retry.");
+    } finally { setBusy(false); }
   };
 
   return (
-    <button
+    <div className="flex flex-col gap-1"><button
       type="button"
       onClick={exportData}
+      disabled={busy}
       className="h-9 rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-700 hover:bg-gray-50"
     >
-      Export CSV
-    </button>
+      {busy ? "Exporting..." : fullDirectory ? "Export full directory" : "Export filtered CSV"}
+    </button>{error && <span role="alert" className="text-xs text-red-700">{error}</span>}</div>
   );
 }

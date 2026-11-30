@@ -1,0 +1,6 @@
+# Release 1 index integration (staging candidate)
+- Preserved all 16 exported composite index definitions and empty fieldOverrides in config/release1/current-firestore-indexes.json. No live changes. The exported leads stage index repeats nextFollowUpAt; confirm with Firebase before making this a deployable manifest. Existing firebase.json is unchanged.
+- Added a proposed engagements index for createdByUid + source, separately, not wired to deployment. My Calls now requests only telecalling engagements first, with the previous owner-only listener as compatibility fallback. Both Admin and User Front share this component. Listener cleanup and session reset are included.
+- User directory resets on identity/active changes rather than restarting all three listeners on unrelated user profile updates.
+- Unit suite: 125 passed, zero failed. No Next production build, emulator, browser or live load testing performed.
+- Full agent search, cursor pagination across all user views, bounded queue/follow-up queries, and dashboard aggregation still require implementation. No canonical-field migration or security rules changes. Existing catch-all security exposure remains critical; this candidate is not production sign-off. No new input is necessary for further code design, but live validation is necessary before claiming correctness.

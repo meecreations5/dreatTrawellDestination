@@ -631,6 +631,10 @@ export default function AdminTravelAgentsPage() {
   const [pageSize, setPageSize] = useState(50);
   const [currentPage, setCurrentPage] = useState(1);
   const requestSeq = useRef(0);
+  const cursorRef = useRef(null);
+  const fetchBusy = useRef(false);
+  const [hasMore, setHasMore] = useState(true);
+  const [directoryError, setDirectoryError] = useState("");
 
   const [view, setView] = useState("table");
   const [selectedAgent, setSelectedAgent] = useState(null);
@@ -700,53 +704,64 @@ export default function AdminTravelAgentsPage() {
   const isBusy = (agentId, action) =>
     actionLoading[`${agentId}-${action}`] === true;
 
-  const loadData = useCallback(async () => {
-    const requestId = ++requestSeq.current;
-    setLoading(true);
-    setLoadingMore(false);
-    setAgents([]);
-    setCurrentPage(1);
+  const loadBatch = useCallback(async (requestId, { all = false, reset = false } = {}) => {
+    if (fetchBusy.current && !reset) return;
+    fetchBusy.current = true;
+    setLoadingMore(!reset);
+    setDirectoryError("");
     try {
-      // Cursor batches make the first page interactive without downloading the
-      // entire directory before its first render. Continue loading remaining
-      // agents so advanced filters and CSV export cover the FULL database.
-      const destinationsPromise = getDocs(collection(db, "destinations")).catch(error => {
-        console.warn("Destination lookup unavailable; showing agent records without destination labels", error);
-        return { docs: [] };
-      });
-      let cursor = null;
-      const batchSize = 200;
-      while (requestSeq.current === requestId) {
-        const parts = [orderBy(documentId()), limit(batchSize)];
-        if (cursor) parts.push(startAfter(cursor));
+      let more = true;
+      const collected = [];
+      do {
+        const parts = [orderBy(documentId()), limit(200)];
+        if (cursorRef.current) parts.push(startAfter(cursorRef.current));
         const snapshot = await getDocs(query(collection(db, "travelAgents"), ...parts));
         if (requestSeq.current !== requestId) return;
-        setAgents(previous => [...previous, ...snapshot.docs.map(d => ({ id: d.id, ...d.data() }))]);
-        setLoading(false);
-        cursor = snapshot.docs[snapshot.docs.length - 1] || null;
-        if (snapshot.size < batchSize) break;
-        setLoadingMore(true);
-      }
-      const destSnap = await destinationsPromise;
-      if (requestSeq.current === requestId) {
-        setDestinations(destSnap.docs.map(d => ({ id: d.id, name: d.data().name })));
-      }
+        const rows = snapshot.docs.map(d => ({ ...d.data(), id: d.id }));
+        cursorRef.current = snapshot.docs.at(-1) || cursorRef.current;
+        more = snapshot.size === 200;
+        setHasMore(more);
+        collected.push(...rows);
+        if (!all || !more || collected.length >= 2000) {
+          const batch = collected.splice(0);
+          setAgents(previous => {
+            const merged = new Map(previous.map(row => [row.id, row]));
+            batch.forEach(row => merged.set(row.id, row));
+            return [...merged.values()];
+          });
+        }
+      } while (all && more && requestSeq.current === requestId);
     } catch (error) {
       if (requestSeq.current === requestId) {
         console.error("Travel Agent listing query failed:", error);
-        alert(error?.message || "Unable to load travel agents.");
+        setDirectoryError(error?.message || "Unable to load travel agents.");
+        // A fresh reload is required after a failed full sync so no unpublished rows are skipped.
       }
     } finally {
       if (requestSeq.current === requestId) {
+        fetchBusy.current = false;
         setLoading(false);
         setLoadingMore(false);
       }
     }
   }, []);
 
+  const loadData = useCallback(async () => {
+    const requestId = ++requestSeq.current;
+    cursorRef.current = null;
+    setLoading(true);
+    setAgents([]);
+    setHasMore(true);
+    setCurrentPage(1);
+    const destinationsPromise = getDocs(collection(db, "destinations")).catch(() => ({ docs: [] }));
+    await loadBatch(requestId, { reset: true });
+    const destSnap = await destinationsPromise;
+    if (requestSeq.current === requestId) setDestinations(destSnap.docs.map(d => ({ id: d.id, name: d.data().name })));
+  }, [loadBatch]);
+
   useEffect(() => {
     loadData();
-    return () => { requestSeq.current += 1; };
+    return () => { requestSeq.current += 1; fetchBusy.current = false; };
   }, [loadData]);
 
   const handleStatusChange = async agent => {
@@ -1194,7 +1209,8 @@ export default function AdminTravelAgentsPage() {
 
           <div className="flex justify-end gap-2">
             <TravelAgentImportCSV onImported={loadData} />
-            {!loadingMore ? <TravelAgentExportCSV agents={sortedAgents} /> : <span className="self-center text-xs text-amber-700">CSV available after directory sync completes</span>}
+            <TravelAgentExportCSV fullDirectory />
+            {!loadingMore && !hasMore && !directoryError && !loading ? <TravelAgentExportCSV agents={sortedAgents} /> : <span className="self-center text-xs text-amber-700">Load full directory for filtered export</span>}
           </div>
         </div>
 
@@ -1203,14 +1219,19 @@ export default function AdminTravelAgentsPage() {
             Loading the first travel agents…
           </div>
         )}
-        {!loading && loadingMore && (
-          <div className="rounded-lg border border-blue-100 bg-blue-50 px-4 py-2 text-xs text-blue-800" role="status">
-            {agents.length} records loaded. Loading remaining agents; results and totals will update until the complete directory is available.
+        {directoryError && <div role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">Directory sync failed: {directoryError} <button type="button" onClick={loadData} className="underline">Reload directory</button></div>}
+        {!loading && (hasMore || loadingMore) && (
+          <div className="space-y-2 rounded-lg border border-blue-100 bg-blue-50 px-4 py-3 text-xs text-blue-800" role="status">
+            <p>{agents.length} records loaded. Search, filters, sorting and totals currently cover loaded records only. Load the full directory for complete results and CSV export.</p>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" disabled={loadingMore || !!directoryError} onClick={() => loadBatch(requestSeq.current)} className="rounded border bg-white px-3 py-2 disabled:opacity-40">Load next 200 records</button>
+              <button type="button" disabled={loadingMore || !!directoryError} onClick={() => loadBatch(requestSeq.current, { all: true })} className="rounded border bg-white px-3 py-2 disabled:opacity-40">{loadingMore ? "Loading..." : "Load full directory"}</button>
+            </div>
           </div>
         )}
         {!loading && sortedAgents.length > 0 && (
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs text-slate-600">
-            <span>Showing {(safePage - 1) * pageSize + 1}–{Math.min(safePage * pageSize, sortedAgents.length)} of {sortedAgents.length} matching agents{loadingMore ? ' (still syncing)' : ''}</span>
+            <span>Showing {(safePage - 1) * pageSize + 1}–{Math.min(safePage * pageSize, sortedAgents.length)} of {sortedAgents.length} matching agents{hasMore || loadingMore || directoryError ? ' (loaded records only)' : ''}</span>
             <div className="flex items-center gap-3">
               <label className="flex items-center gap-2">Rows
                 <select className="rounded-md border border-slate-200 bg-white px-2 py-1" value={pageSize} onChange={e => { setPageSize(Number(e.target.value)); setCurrentPage(1); }}>
@@ -1224,7 +1245,7 @@ export default function AdminTravelAgentsPage() {
           </div>
         )}
 
-        {!loading && !loadingMore && sortedAgents.length === 0 && (
+        {!loading && !loadingMore && !hasMore && !directoryError && sortedAgents.length === 0 && (
           <EmptyState
             title="No travel agents found"
             description="Try adjusting filters"
