@@ -985,6 +985,15 @@ export default function LeadDetailPage() {
               Assign / Change Team
             </button>
 
+            {stage === LEAD_STAGES.CONVERTED && (
+              <Link
+                href={`/leads/${encodeURIComponent(lead.id || leadId)}/booking-operations`}
+                className={`${actionButtonClass} block border border-emerald-200 bg-emerald-50 text-center font-semibold text-emerald-800 hover:bg-emerald-100`}
+              >
+                Booking Operations · Vouchers & Final Itinerary
+              </Link>
+            )}
+
             <Link
               href={`/meetings?agentId=${encodeURIComponent(lead.travelAgentId || lead.agentId || "")}&leadId=${encodeURIComponent(lead.id || "")}`}
               className={`${actionButtonClass} block bg-emerald-600 text-center text-white hover:bg-emerald-700`}

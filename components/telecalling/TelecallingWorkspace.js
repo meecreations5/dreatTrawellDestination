@@ -47,6 +47,7 @@ export default function TelecallingWorkspace() {
   const [phoneFilter, setPhoneFilter] = useState("with_phone");
   const [view, setView] = useState("queue");
   const [activeId, setActiveId] = useState("");
+  const [visibleRows, setVisibleRows] = useState(50);
   const [saving, setSaving] = useState(false);
   const [voiceBusy, setVoiceBusy] = useState(false);
   const [form, setForm] = useState({ spocIndex: "0", outcome: "", summary: "", followUpAt: "", assigneeUid: "", reason: "" });
@@ -122,9 +123,11 @@ export default function TelecallingWorkspace() {
     setView(next);
     setActiveId("");
     setFollowUpScope("all");
+    setVisibleRows(50);
     // All scheduled actions remain visible even when a number was removed.
     setPhoneFilter(["followups", "called", "excluded"].includes(next) ? "all" : "with_phone");
   };
+  const visibleAgents = useMemo(() => filtered.slice(0, visibleRows), [filtered, visibleRows]);
   const agent = agents.find(item => item.id === activeId);
   const agentContacts = agent ? getTelecallingContacts(agent) : [];
   const preferredContact = agent ? getPreferredTelecallingContact(agent) : {};
@@ -172,7 +175,7 @@ export default function TelecallingWorkspace() {
         setSaveNotice(savedFollowUp
           ? "Call saved. The scheduled follow-up is in Follow-ups. The agent remains unassigned until you complete a handover."
           : "Call saved. The previous follow-up remains scheduled because the call did not connect. Open Follow-ups to reschedule the next attempt.");
-      } else if (["not_interested", "invalid_number"].includes(savedOutcome)) {
+      } else if (["not_interested", "invalid_number", "invalid_details", "business_shut_down", "temporarily_closed"].includes(savedOutcome)) {
         switchView("excluded");
         setSaveNotice("Call saved. This agent is in Excluded and will not appear in the callable queue.");
       } else if (savedOutcome === "interested") {
@@ -267,7 +270,7 @@ export default function TelecallingWorkspace() {
           </div>}
           <p className="border-b border-slate-100 bg-slate-50 px-4 py-2 text-xs text-slate-600" role="status">Showing {filtered.length} of {source.length} agents · {withPhoneCount} with a saved callable number{view === "followups" ? " · Select a due agent to record the next call or reschedule" : ""}</p>
           <div className="max-h-[70vh] overflow-y-auto" aria-label="Telecalling agent list">
-            {loading ? <div className="p-8 text-sm text-slate-500">Loading agents...</div> : !filtered.length ? <div className="p-8 text-sm text-slate-500">{phoneFilter === "with_phone" ? "No agents with a saved callable number match your search. Choose All agents or Missing phone number to review the other records." : phoneFilter === "missing_phone" ? "No agents missing a phone number match your search." : "No matching agents."}</div> : filtered.map(item => {
+            {loading ? <div className="p-8 text-sm text-slate-500">Loading agents...</div> : !filtered.length ? <div className="p-8 text-sm text-slate-500">{phoneFilter === "with_phone" ? "No agents with a saved callable number match your search. Choose All agents or Missing phone number to review the other records." : phoneFilter === "missing_phone" ? "No agents missing a phone number match your search." : "No matching agents."}</div> : visibleAgents.map(item => {
               const contact = getPreferredTelecallingContact(item);
               const contactCount = getTelecallingContacts(item).length;
               const location = item.city || item.address?.city || "—";
@@ -298,6 +301,7 @@ export default function TelecallingWorkspace() {
               </div>;
             })}
           </div>
+          {filtered.length > visibleRows && <div className="border-t border-slate-100 p-4 text-center"><button type="button" onClick={() => setVisibleRows(n => n + 50)} className="rounded-lg border border-blue-200 px-5 py-2 text-sm font-semibold text-blue-700 hover:bg-blue-50">Show 50 more of {filtered.length} matching agents</button></div>}
         </section>
 
         <aside className="self-start rounded-2xl border border-slate-200 bg-white p-5 shadow-sm xl:sticky xl:top-24">
@@ -335,7 +339,7 @@ export default function TelecallingWorkspace() {
               {mayCall && isAgentContactable(agent) && <form onSubmit={saveCall} className="space-y-3 border-t border-slate-100 pt-4">
                 <h3 className="text-sm font-semibold text-slate-900">Record call</h3>
                 {agent.spocs?.length > 1 && <label className="block text-xs font-medium text-slate-600">Contact person<select className={`${inputClass} mt-1`} value={form.spocIndex} onChange={e=>setForm({...form,spocIndex:e.target.value})}>{agent.spocs.map((s,i)=><option key={i} value={String(i)}>{s.name || `Contact ${i+1}`}</option>)}</select></label>}
-                <label className="block text-xs font-medium text-slate-600">Call outcome<select required className={`${inputClass} mt-1`} value={form.outcome} onChange={e=>setForm({...form,outcome:e.target.value})}><option value="">Select outcome</option>{TELECALL_OUTCOMES.map(o=><option key={o.value} value={o.value}>{o.label}</option>)}</select></label>
+                <label className="block text-xs font-medium text-slate-600">Call outcome<select required className={`${inputClass} mt-1`} value={form.outcome} onChange={e=>setForm({...form,outcome:e.target.value,followUpAt:["invalid_details", "business_shut_down", "temporarily_closed"].includes(e.target.value)?"":form.followUpAt})}><option value="">Select outcome</option>{TELECALL_OUTCOMES.map(o=><option key={o.value} value={o.value}>{o.label}</option>)}</select></label>
                 <div><label className="block text-xs font-medium text-slate-600">Discussion summary (English, Hindi or Marathi voice supported)</label>
                   <VoiceNoteTextarea value={form.summary} disabled={saving}
                     onChange={text=>setForm(prev=>({...prev,summary:text}))}
@@ -343,7 +347,7 @@ export default function TelecallingWorkspace() {
                     onBusyChange={setVoiceBusy}
                     placeholder="What did the agent say? Destination interest, requirements, objections..." />
                 </div>
-                <label className="block text-xs font-medium text-slate-600">Next follow-up date and time {form.outcome === "follow_up" ? "(required)" : "(optional)"}<input type="datetime-local" required={form.outcome === "follow_up"} className={`${inputClass} mt-1`} value={form.followUpAt} onChange={e=>setForm({...form,followUpAt:e.target.value})}/></label>
+                <label className="block text-xs font-medium text-slate-600">Next follow-up date and time {form.outcome === "follow_up" ? "(required)" : "(optional)"}<input disabled={["invalid_details", "business_shut_down", "temporarily_closed"].includes(form.outcome)} type="datetime-local" required={form.outcome === "follow_up"} className={`${inputClass} mt-1`} value={form.followUpAt} onChange={e=>setForm({...form,followUpAt:e.target.value})}/></label>
                 <p className="text-xs leading-5 text-slate-500">Saving a dated call adds it to Follow-ups, even without assignment. A subsequent connected call without a new date closes the earlier reminder; no answer or busy without a new date keeps the existing reminder.</p>
                 <button disabled={saving || voiceBusy} className={`${buttonClass} w-full`} type="submit">{saving?<Loader2 size={16} className="animate-spin"/>:<PhoneCall size={16}/>} Save call</button>
               </form>}

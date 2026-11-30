@@ -1,5 +1,6 @@
 "use client";
 
+import { isAgentOwnedByUser, isAssignedAgentRecord } from "@/lib/agentAssignment.mjs";
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { collection, onSnapshot } from "firebase/firestore";
@@ -54,11 +55,9 @@ function getPrimarySpoc(agent) {
 }
 
 function getAssignmentStatus(agent) {
-  if (agent?.assignmentStatus) return agent.assignmentStatus;
-
-  return getAssignedUid(agent) || getAssignedEmail(agent)
-    ? "Assigned"
-    : "Unassigned";
+  if (!isAssignedAgentRecord(agent)) return "Unassigned";
+  const status = String(agent?.assignmentStatus || "").trim().toLowerCase();
+  return ["reassigned", "on_hold", "on hold"].includes(status) ? agent.assignmentStatus : "Assigned";
 }
 
 function getAssignmentPriority(agent) {
@@ -112,20 +111,7 @@ function getFollowUpStatus(agent) {
 }
 
 function isAssignedToCurrentUser(agent, user) {
-  if (!user) return false;
-
-  const userUid = user.uid || user.id || "";
-  const userEmail = normalizeText(
-    user.email || user.workEmail || user.officialEmail
-  );
-
-  const assignedUid = getAssignedUid(agent);
-  const assignedEmail = normalizeText(getAssignedEmail(agent));
-
-  return (
-    (!!userUid && assignedUid === userUid) ||
-    (!!userEmail && assignedEmail === userEmail)
-  );
+  return isAgentOwnedByUser(agent, user);
 }
 
 function getLeadAgentId(lead) {

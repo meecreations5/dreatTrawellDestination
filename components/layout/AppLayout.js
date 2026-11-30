@@ -30,6 +30,7 @@ export default function AppLayout({ children }) {
     return APP_NAV.filter(module =>
       (!isTelecaller || ["telecalling", "profile"].includes(module.id)) &&
       (module.id !== "my-handoffs" || ["employee", "operation_executive"].includes(resolveUserRole(user))) &&
+      (module.id !== "my-travel-agents" || ["employee", "operation_executive", "manager", "team_lead"].includes(resolveUserRole(user))) &&
       module.showInNav && (!module.permission || canAccess(user, module.permission))
     );
   }, [user]);

@@ -1318,7 +1318,7 @@ function CreateTemplateModal({
 
                     <Field
                       label="Email HTML"
-                      hint="Use variables like {{spocName}}, {{companyLogoUrl}}, {{signature}}, {{assetLinksHtml}}"
+                      hint="Use variables like {{spocName}}, {{teamMemberName}}, {{companyLogoUrl}}, {{signature}}, {{assetLinksHtml}}"
                     >
                       <textarea
                         value={form.emailHtml}
@@ -1346,7 +1346,7 @@ function CreateTemplateModal({
                 >
                   <Field
                     label="WhatsApp Text"
-                    hint="Plain text only. Use {{signature}} at the end."
+                    hint="Use {{teamMemberName}} for the logged-in sender's name. {{signature}} adds their signature."
                   >
                     <textarea
                       value={form.whatsappText}
@@ -1430,6 +1430,7 @@ Message here...
                   <div className="mt-2 flex flex-wrap gap-1.5">
                     {[
                       "{{spocName}}",
+                      "{{teamMemberName}}",
                       "{{companyName}}",
                       "{{destination}}",
                       "{{companyLogoUrl}}",

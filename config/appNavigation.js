@@ -55,6 +55,11 @@ export const APP_NAV = [
     base: "/my-handoffs", routes: ["/my-handoffs"],
     showInNav: true, permission: "travel_agents.view"
   },
+  {
+    id: "my-travel-agents", label: "My Travel Agents", icon: PlaneTakeoff,
+    base: "/my-travel-agents", routes: ["/my-travel-agents"],
+    showInNav: true, permission: "travel_agents.view"
+  },
 
   /* =========================
      TRAVEL AGENTS

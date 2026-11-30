@@ -1157,6 +1157,15 @@ export default function AdminLeadDetailPage() {
                   Assign Team
                 </button>
 
+                {stage === LEAD_STAGES.CONVERTED && (
+                  <Link
+                    href={`/admin/leads/${encodeURIComponent(lead.id || leadId)}/booking-operations`}
+                    className="rounded-2xl border border-emerald-200 bg-white px-4 py-3 text-center text-sm font-semibold text-emerald-900 hover:bg-emerald-50"
+                  >
+                    Booking Operations · Hotel Vouchers & Final Itinerary
+                  </Link>
+                )}
+
                 <Link
                   href={`/admin/meetings?agentId=${encodeURIComponent(lead.travelAgentId || lead.agentId || "")}&leadId=${encodeURIComponent(lead.id || "")}`}
                   className="rounded-2xl bg-emerald-500 px-4 py-3 text-center text-sm font-semibold text-white hover:bg-emerald-600"

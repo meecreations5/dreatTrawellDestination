@@ -21,6 +21,8 @@ export default function TravelAgentFilterBar({
       filters.potential !== "all" ||
       filters.status ||
       filters.contactStatus !== "all" ||
+      filters.assignmentView !== "all" ||
+      filters.phoneView !== "all" ||
       filters.state ||
       filters.city ||
       filters.subArea ||
@@ -46,6 +48,8 @@ export default function TravelAgentFilterBar({
       potential: "all",
       status: "",
       contactStatus: "all",
+      assignmentView: "all",
+      phoneView: "all",
       state: "",
       city: "",
       subArea: "",
@@ -74,6 +78,8 @@ export default function TravelAgentFilterBar({
       TRAVEL_AGENT_STATUS_OPTIONS.find(item => item.value === filters.status)?.label || filters.status,
       () => updateFilter("status", "")
     ],
+    filters.assignmentView !== "all" && ["Assignment", filters.assignmentView === "assigned" ? "Assigned" : "Unassigned", () => updateFilter("assignmentView", "all")],
+    filters.phoneView !== "all" && ["Phone", filters.phoneView === "with_phone" ? "With Phone" : "Missing Phone", () => updateFilter("phoneView", "all")],
     filters.contactStatus !== "all" && [
       "Contact",
       {
@@ -129,6 +135,12 @@ export default function TravelAgentFilterBar({
           ))}
         </select>
 
+        <select value={filters.assignmentView || "all"} onChange={e => updateFilter("assignmentView",e.target.value)} className={selectClass}>
+          <option value="all">All Assignments</option><option value="assigned">Assigned</option><option value="unassigned">Unassigned</option>
+        </select>
+        <select value={filters.phoneView || "all"} onChange={e => updateFilter("phoneView",e.target.value)} className={selectClass}>
+          <option value="all">All Phone Records</option><option value="with_phone">With Phone</option><option value="without_phone">Missing Phone</option>
+        </select>
         <select value={filters.contactStatus} onChange={e => updateFilter("contactStatus", e.target.value)} className={selectClass}>
           <option value="all">All Contact Status</option>
           <option value="never_contacted">Never Contacted</option>

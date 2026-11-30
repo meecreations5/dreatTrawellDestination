@@ -20,6 +20,7 @@ const EXACT_TITLES = {
   "/leads/create": "Create Lead",
   "/meetings": "Meetings",
   "/travel-agents": "Travel Agents",
+  "/my-travel-agents": "My Travel Agents",
   "/profile": "My Profile",
   "/profile/setting": "Profile Settings",
   "/clients": "Clients",

@@ -1,11 +1,16 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import {
   collection,
   deleteDoc,
   doc,
   getDocs,
+  documentId,
+  limit,
+  orderBy,
+  query,
+  startAfter,
   serverTimestamp,
   updateDoc
 } from "firebase/firestore";
@@ -35,6 +40,8 @@ import { useAdminScope } from "@/components/admin/AdminScopeProvider";
 import { matchesAdminDateScope } from "@/lib/adminScope";
 import AdminGuard from "@/components/AdminGuard";
 import { canAccess, canAccessRecord } from "@/lib/rolePermissions";
+import { isAssignedAgentRecord } from "@/lib/agentAssignment.mjs";
+import { getTelecallingContactSearchText, getPreferredTelecallingContact, hasTelecallingPhone } from "@/lib/telecallingContacts.mjs";
 
 import TravelAgentFilterBar from "@/components/travel-agents/TravelAgentFilters";
 import TravelAgentExportCSV from "@/components/travel-agents/TravelAgentExportCSV";
@@ -598,11 +605,9 @@ const getAssignedTeam = agent =>
   agent.assignedTeam || agent.team || "";
 
 const getAssignmentStatus = agent => {
-  if (agent.assignmentStatus) return agent.assignmentStatus;
-
-  return getAssignedUid(agent) || getAssignedName(agent)
-    ? "Assigned"
-    : "Unassigned";
+  if (!isAssignedAgentRecord(agent)) return "Unassigned";
+  const state = String(agent.assignmentStatus || "").trim().toLowerCase();
+  return ["reassigned", "on hold", "on_hold"].includes(state) ? agent.assignmentStatus : "Assigned";
 };
 
 const getAssignmentPriority = agent =>
@@ -622,6 +627,10 @@ export default function AdminTravelAgentsPage() {
   const [agents, setAgents] = useState([]);
   const [destinations, setDestinations] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [pageSize, setPageSize] = useState(50);
+  const [currentPage, setCurrentPage] = useState(1);
+  const requestSeq = useRef(0);
 
   const [view, setView] = useState("table");
   const [selectedAgent, setSelectedAgent] = useState(null);
@@ -644,11 +653,14 @@ export default function AdminTravelAgentsPage() {
     potential: "all",
     status: "",
     contactStatus: "all",
+    assignmentView: "all",
+    phoneView: "all",
     state: "",
     city: "",
     subArea: "",
     createdRange: ""
   });
+  const deferredSearch = useDeferredValue(filters.search);
 
   useEffect(() => {
     setFilters(prev => ({ ...prev, createdBy: "all" }));
@@ -656,6 +668,7 @@ export default function AdminTravelAgentsPage() {
 
   useEffect(() => {
     const contactStatus = searchParams.get("contactStatus");
+    const assignmentView = searchParams.get("assignmentView");
     const potential = searchParams.get("potential");
     const status = searchParams.get("status");
     const state = searchParams.get("state");
@@ -663,10 +676,11 @@ export default function AdminTravelAgentsPage() {
     const subArea = searchParams.get("subArea");
     const createdRange = searchParams.get("createdRange");
 
-    if (!contactStatus && !potential && !status && !state && !city && !subArea && !createdRange) return;
+    if (!contactStatus && !assignmentView && !potential && !status && !state && !city && !subArea && !createdRange) return;
     setFilters(prev => ({
       ...prev,
       contactStatus: contactStatus || prev.contactStatus,
+      assignmentView: assignmentView || prev.assignmentView,
       potential: potential || prev.potential,
       status: status || prev.status,
       state: state || prev.state,
@@ -687,37 +701,52 @@ export default function AdminTravelAgentsPage() {
     actionLoading[`${agentId}-${action}`] === true;
 
   const loadData = useCallback(async () => {
+    const requestId = ++requestSeq.current;
     setLoading(true);
-
+    setLoadingMore(false);
+    setAgents([]);
+    setCurrentPage(1);
     try {
-      const [agentSnap, destSnap] = await Promise.all([
-        getDocs(collection(db, "travelAgents")),
-        getDocs(collection(db, "destinations"))
-      ]);
-
-      setAgents(
-        agentSnap.docs.map(d => ({
-          id: d.id,
-          ...d.data()
-        }))
-      );
-
-      setDestinations(
-        destSnap.docs.map(d => ({
-          id: d.id,
-          name: d.data().name
-        }))
-      );
+      // Cursor batches make the first page interactive without downloading the
+      // entire directory before its first render. Continue loading remaining
+      // agents so advanced filters and CSV export cover the FULL database.
+      const destinationsPromise = getDocs(collection(db, "destinations")).catch(error => {
+        console.warn("Destination lookup unavailable; showing agent records without destination labels", error);
+        return { docs: [] };
+      });
+      let cursor = null;
+      const batchSize = 200;
+      while (requestSeq.current === requestId) {
+        const parts = [orderBy(documentId()), limit(batchSize)];
+        if (cursor) parts.push(startAfter(cursor));
+        const snapshot = await getDocs(query(collection(db, "travelAgents"), ...parts));
+        if (requestSeq.current !== requestId) return;
+        setAgents(previous => [...previous, ...snapshot.docs.map(d => ({ id: d.id, ...d.data() }))]);
+        setLoading(false);
+        cursor = snapshot.docs[snapshot.docs.length - 1] || null;
+        if (snapshot.size < batchSize) break;
+        setLoadingMore(true);
+      }
+      const destSnap = await destinationsPromise;
+      if (requestSeq.current === requestId) {
+        setDestinations(destSnap.docs.map(d => ({ id: d.id, name: d.data().name })));
+      }
     } catch (error) {
-      console.error(error);
-      alert(error?.message || "Unable to load travel agents.");
+      if (requestSeq.current === requestId) {
+        console.error("Travel Agent listing query failed:", error);
+        alert(error?.message || "Unable to load travel agents.");
+      }
     } finally {
-      setLoading(false);
+      if (requestSeq.current === requestId) {
+        setLoading(false);
+        setLoadingMore(false);
+      }
     }
   }, []);
 
   useEffect(() => {
     loadData();
+    return () => { requestSeq.current += 1; };
   }, [loadData]);
 
   const handleStatusChange = async agent => {
@@ -861,6 +890,10 @@ export default function AdminTravelAgentsPage() {
     [teamDirectoryLookup]
   );
 
+  // Avoid re-sorting an agent's nested engagement history on every keystroke.
+  const engagementCache = useMemo(() => new Map(agents.map(agent => [agent.id, getLatestEngagement(agent)])), [agents]);
+  const cachedEngagement = useCallback(agent => engagementCache.get(agent.id) || { date: null }, [engagementCache]);
+
   const filteredAgents = useMemo(() => {
     const today = new Date();
 
@@ -870,23 +903,18 @@ export default function AdminTravelAgentsPage() {
       }
 
       const spoc = getPrimarySpoc(agent);
-      const s = filters.search.trim().toLowerCase();
+      const s = deferredSearch.trim().toLowerCase();
       const location = getAgentLocation(agent);
       const structuredLocation = getTravelAgentLocationParts(agent);
       const creator = getCreatorIdentity(agent);
 
-      if (
-        s &&
-        !agent.agencyName?.toLowerCase().includes(s) &&
-        !agent.agentCode?.toLowerCase().includes(s) &&
-        !spoc?.name?.toLowerCase().includes(s) &&
-        !spoc?.email?.toLowerCase().includes(s) &&
-        !spoc?.mobile?.toLowerCase().includes(s) &&
-        !location?.toLowerCase().includes(s) &&
-        !String(creator.name || "").toLowerCase().includes(s)
-      ) {
-        return false;
-      }
+      if (s && !getTelecallingContactSearchText(agent).includes(s) &&
+          !location?.toLowerCase().includes(s) &&
+          !String(creator.name || "").toLowerCase().includes(s)) return false;
+      if (filters.assignmentView === "assigned" && !isAssignedAgentRecord(agent)) return false;
+      if (filters.assignmentView === "unassigned" && isAssignedAgentRecord(agent)) return false;
+      if (filters.phoneView === "with_phone" && !hasTelecallingPhone(agent)) return false;
+      if (filters.phoneView === "without_phone" && hasTelecallingPhone(agent)) return false;
 
       if (scope.team !== "all" && !teamMatchesScope(creator.team, scope.team)) {
         return false;
@@ -924,7 +952,7 @@ export default function AdminTravelAgentsPage() {
       }
 
       if (filters.contactStatus !== "all") {
-        const engagement = getLatestEngagement(agent);
+        const engagement = cachedEngagement(agent);
         const nextContact = getNextContactDate(agent);
         const hasContact = Boolean(engagement.date);
         const startToday = new Date(today.getFullYear(), today.getMonth(), today.getDate());
@@ -945,7 +973,7 @@ export default function AdminTravelAgentsPage() {
 
       return true;
     });
-  }, [agents, filters, getCreatorIdentity, scope.team, scope.dateRange, scope.dateFrom, scope.dateTo, user, teamDirectoryLookup]);
+  }, [agents, filters, deferredSearch, cachedEngagement, getCreatorIdentity, scope.team, scope.dateRange, scope.dateFrom, scope.dateTo, user, teamDirectoryLookup]);
 
   const sortedAgents = useMemo(() => {
     const normalize = value =>
@@ -960,7 +988,7 @@ export default function AdminTravelAgentsPage() {
 
     const getValue = agent => {
       const spoc = getPrimarySpoc(agent);
-      const engagement = getLatestEngagement(agent);
+      const engagement = cachedEngagement(agent);
 
       switch (sort.key) {
         case "agencyName":
@@ -1010,10 +1038,11 @@ export default function AdminTravelAgentsPage() {
     };
 
     const direction = sort.direction === "asc" ? 1 : -1;
+    const sortValues = new Map(filteredAgents.map(agent => [agent.id, getValue(agent)]));
 
     return [...filteredAgents].sort((a, b) => {
-      const av = getValue(a);
-      const bv = getValue(b);
+      const av = sortValues.get(a.id);
+      const bv = sortValues.get(b.id);
 
       if (typeof av === "number" && typeof bv === "number") {
         return (av - bv) * direction;
@@ -1022,7 +1051,12 @@ export default function AdminTravelAgentsPage() {
       const result = String(av).localeCompare(String(bv));
       return result * direction;
     });
-  }, [filteredAgents, sort, getAgentDestinations]);
+  }, [filteredAgents, sort, cachedEngagement, getAgentDestinations]);
+
+  useEffect(() => { setCurrentPage(1); }, [filters, deferredSearch, sort, scope.team, scope.dateRange, scope.dateFrom, scope.dateTo]);
+  const totalPages = Math.max(1, Math.ceil(sortedAgents.length / pageSize));
+  const safePage = Math.min(currentPage, totalPages);
+  const pageAgents = useMemo(() => sortedAgents.slice((safePage - 1) * pageSize, safePage * pageSize), [sortedAgents, safePage, pageSize]);
 
   const renderStatusAction = agent => {
     const status = getAgentStatus(agent);
@@ -1110,7 +1144,7 @@ export default function AdminTravelAgentsPage() {
 
           <div className="text-right">
             <p className="text-xs text-gray-500">
-              {sortedAgents.length} of {agents.length} agents
+              {sortedAgents.length} of {agents.length} loaded agents
             </p>
 
             {isSuperAdmin && (
@@ -1160,17 +1194,37 @@ export default function AdminTravelAgentsPage() {
 
           <div className="flex justify-end gap-2">
             <TravelAgentImportCSV onImported={loadData} />
-            <TravelAgentExportCSV agents={sortedAgents} />
+            {!loadingMore ? <TravelAgentExportCSV agents={sortedAgents} /> : <span className="self-center text-xs text-amber-700">CSV available after directory sync completes</span>}
           </div>
         </div>
 
         {loading && (
           <div className="text-sm text-gray-500">
-            Loading travel agents…
+            Loading the first travel agents…
+          </div>
+        )}
+        {!loading && loadingMore && (
+          <div className="rounded-lg border border-blue-100 bg-blue-50 px-4 py-2 text-xs text-blue-800" role="status">
+            {agents.length} records loaded. Loading remaining agents; results and totals will update until the complete directory is available.
+          </div>
+        )}
+        {!loading && sortedAgents.length > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs text-slate-600">
+            <span>Showing {(safePage - 1) * pageSize + 1}–{Math.min(safePage * pageSize, sortedAgents.length)} of {sortedAgents.length} matching agents{loadingMore ? ' (still syncing)' : ''}</span>
+            <div className="flex items-center gap-3">
+              <label className="flex items-center gap-2">Rows
+                <select className="rounded-md border border-slate-200 bg-white px-2 py-1" value={pageSize} onChange={e => { setPageSize(Number(e.target.value)); setCurrentPage(1); }}>
+                  <option value="25">25</option><option value="50">50</option><option value="100">100</option>
+                </select>
+              </label>
+              <button type="button" disabled={safePage <= 1} onClick={() => setCurrentPage(p => Math.max(1, p - 1))} className="rounded-md border border-slate-200 px-3 py-1 font-semibold disabled:opacity-40">Previous</button>
+              <span>Page {safePage} / {totalPages}</span>
+              <button type="button" disabled={safePage >= totalPages} onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))} className="rounded-md border border-slate-200 px-3 py-1 font-semibold disabled:opacity-40">Next</button>
+            </div>
           </div>
         )}
 
-        {!loading && sortedAgents.length === 0 && (
+        {!loading && !loadingMore && sortedAgents.length === 0 && (
           <EmptyState
             title="No travel agents found"
             description="Try adjusting filters"
@@ -1248,12 +1302,12 @@ export default function AdminTravelAgentsPage() {
                 </thead>
 
                 <tbody>
-                  {sortedAgents.map(agent => {
+                  {pageAgents.map(agent => {
                     const spoc = getPrimarySpoc(agent);
                     const agentDestinations = getAgentDestinations(agent);
                     const structuredLocation = getTravelAgentLocationParts(agent);
                     const location = formatLocationParts(structuredLocation);
-                    const engagement = getLatestEngagement(agent);
+                    const engagement = cachedEngagement(agent);
                     const engagementStatus = getEngagementStatus(agent);
                     const creator = getCreatorIdentity(agent);
 
@@ -1320,7 +1374,7 @@ export default function AdminTravelAgentsPage() {
                               </>
                             ) : (
                               <p className="text-xs text-amber-600">
-                                Not assigned
+                                {isAssignedAgentRecord(agent) ? "Assigned (owner needs reconciliation)" : "Not assigned"}
                               </p>
                             )}
 
@@ -1427,10 +1481,10 @@ export default function AdminTravelAgentsPage() {
 
         {!loading && view === "card" && sortedAgents.length > 0 && (
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            {sortedAgents.map(agent => {
+            {pageAgents.map(agent => {
               const agentDestinations = getAgentDestinations(agent);
               const location = getAgentLocation(agent);
-              const engagement = getLatestEngagement(agent);
+              const engagement = cachedEngagement(agent);
               const engagementStatus = getEngagementStatus(agent);
               const creator = getCreatorIdentity(agent);
 
@@ -1465,7 +1519,7 @@ export default function AdminTravelAgentsPage() {
                     </p>
 
                     <p className="mt-1 truncate text-sm font-medium text-slate-800">
-                      {getAssignedName(agent) || "Not assigned"}
+                      {getAssignedName(agent) || (isAssignedAgentRecord(agent) ? "Assigned (owner missing)" : "Not assigned")}
                     </p>
 
                     {getAssignedTeam(agent) && (

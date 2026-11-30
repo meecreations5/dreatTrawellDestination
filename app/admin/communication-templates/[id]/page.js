@@ -2577,7 +2577,7 @@ Use:
 
                   <Field
                     label="Email HTML"
-                    hint="Use variables like {{spocName}}, {{destination}}, {{companyLogoUrl}}, {{signature}}, {{assetLinksHtml}}"
+                    hint="Use variables like {{spocName}}, {{teamMemberName}}, {{destination}}, {{companyLogoUrl}}, {{signature}}, {{assetLinksHtml}}"
                   >
                     <textarea
                       value={form.emailHtml}
@@ -2618,7 +2618,7 @@ Use:
                 <div className="mt-4">
                   <Field
                     label="WhatsApp Text"
-                    hint="Plain text only. Assets are shared as links."
+                    hint="Use {{teamMemberName}} for the logged-in sender's name. Assets are shared as links."
                   >
                     <textarea
                       value={form.whatsappText}

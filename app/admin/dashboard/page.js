@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import dynamic from "next/dynamic";
 import { collection, onSnapshot } from "firebase/firestore";
 import {
@@ -2023,8 +2024,16 @@ export default function AdminDashboardGraph() {
           />
 
           <ConfirmedBusinessPanel summary={confirmedBusiness} label="Reconciled Booked Business · INR" compact />
-          <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs leading-5 text-amber-900">
-            <b>Collections and payables require transaction-date and currency reconciliation.</b> Existing lead-level payment totals are cumulative and may include amounts in different currencies, so they are intentionally not shown here as monthly INR cash flow. Continue checking actual payment entries in Leads and Accounts until the dated ledger is verified.
+          <div className="grid gap-3 md:grid-cols-2">
+            <div className={`rounded-xl border p-4 text-xs leading-5 ${confirmedBusiness.totals.pendingWins ? "border-amber-200 bg-amber-50 text-amber-900" : "border-emerald-200 bg-emerald-50 text-emerald-900"}`}>
+              <b>Confirmed booking finance: {confirmedBusiness.totals.pendingWins ? `${confirmedBusiness.totals.pendingWins} booking(s) need review` : "All Deal Won bookings in this reporting period verified"}.</b>
+              <p className="mt-1">{confirmedBusiness.totals.pendingWins ? "Only these pending booking snapshots need attention. Verified bookings will not be requested again unless their financial amounts change." : "Selling amount, vendor cost and gross profit are already verified in INR for the selected period."}</p>
+              {confirmedBusiness.totals.pendingWins > 0 && <Link href="/admin/business-verification" className="mt-2 inline-block font-semibold underline">Review specific pending bookings</Link>}
+            </div>
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-xs leading-5 text-slate-700">
+              <b>Collections and payables: separate payment-ledger reporting.</b>
+              <p className="mt-1">The CRM does not certify monthly INR cash flow from cumulative lead-level payment totals. Payment dates, original currencies and allocations must be checked in Accounts; this does not reopen verified booking finance.</p>
+            </div>
           </div>
           <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
             <DashboardKpiCard label="Deals Won · This Period" value={confirmedBusiness.totals.wins} color="green" />

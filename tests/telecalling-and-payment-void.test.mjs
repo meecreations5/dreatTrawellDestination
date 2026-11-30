@@ -78,3 +78,15 @@ test('Telecaller call evidence feeds the existing 30-day engagement score', asyn
   assert.equal(row.rows[0].callAttempts, 1);
   assert.equal(row.rows[0].connectedCalls, 1);
 });
+
+
+test('Invalid details and closed businesses are recorded and excluded from further calling', () => {
+  for (const outcome of ['invalid_details', 'business_shut_down', 'temporarily_closed']) {
+    assert.ok(getTelecallOutcome(outcome), `Outcome exists: ${outcome}`);
+    assert.equal(validateTelecall({ outcome, summary: 'Confirmed during a connected call with agency.' }).qualified, false);
+    assert.equal(isAgentContactable({ telecallerLastOutcome: outcome }), false);
+    assert.throws(() => validateTelecall({outcome, summary:'Confirmed business closure', followUpAt:'2026-12-15T11:00:00'}), /must be reviewed/);
+  }
+  assert.equal(isAgentContactable({ status: 'business_shut_down' }), false);
+  assert.equal(isAgentContactable({ status: 'wrong_details' }), false);
+});
