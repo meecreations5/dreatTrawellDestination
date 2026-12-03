@@ -1,0 +1,18 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {buildRelationshipIntelligence,scoreRelationship,relationshipMovement,validateRelationshipConfig,DEFAULT_RELATIONSHIP_CONFIG} from '../lib/relationshipIntelligenceV4.mjs';
+const now=new Date('2026-11-30T12:00:00Z');
+const agent={id:'a',agencyName:'Example',assignedToUid:'u',status:'active',telecallerQualificationDetails:{potential:'high'}};
+const events=[1,2,3,4].map(n=>({id:'e'+n,agentId:'a',channel:'call',outcomeCode:'requirement_received',createdAt:new Date(`2026-11-${20+n}T12:00:00Z`)}));
+const leads=[1,2,3].map(n=>({id:'l'+n,agentId:'a',stage:n===3?'new':'converted',createdAt:new Date('2026-11-23T12:00:00Z'),convertedAt:new Date('2026-11-24T12:00:00Z')}));
+const build=(args={})=>buildRelationshipIntelligence({travelAgents:[agent],engagements:events,leads,now,...args}).rows[0];
+test('strategic grade requires bookings and meaningful contact',()=>{const r=build();assert.equal(r.grade,'A+');assert.equal(r.won,2);assert.equal(r.businessPotential,'high');assert.notEqual(build({leads:[]}).grade,'A+');});
+test('no evidence is D and assigned lifecycle stays separate',()=>{const r=build({leads:[],engagements:[]});assert.equal(r.grade,'D');assert.equal(r.score,0);assert.equal(r.lifecycle,'Assigned');assert.equal(r.due,true);});
+test('outbound only does not earn score',()=>{assert.equal(build({leads:[],engagements:[{agentId:'a',channel:'whatsapp',direction:'outbound',createdAt:now}]}).score,0);});
+test('one lead ID counts once; reopened won excluded',()=>{assert.equal(build({leads:[...leads,leads[0],{...leads[0],id:'reopened',stage:'new'}]}).won,2);});
+test('withhold grade when lead evidence incomplete',()=>{const r=build({leadsAvailable:false});assert.equal(r.grade,null);assert.equal(r.scoreProvisional,true);});
+test('blocked contacts never get outreach recommendation',()=>{const r=build({travelAgents:[{...agent,status:'do_not_contact'}]});assert.equal(r.due,false);assert.match(r.nextAction,/do not initiate outreach/);});
+test('grade movement is explicit and baseline creates no artificial change',()=>{assert.equal(relationshipMovement(null,build(),now),null);assert.equal(relationshipMovement({grade:'D',score:0},build(),now).direction,'upgrade');});
+test('invalid weights or thresholds are rejected',()=>{assert.throws(()=>validateRelationshipConfig({...DEFAULT_RELATIONSHIP_CONFIG,weights:{...DEFAULT_RELATIONSHIP_CONFIG.weights,business:99}}));assert.throws(()=>validateRelationshipConfig({...DEFAULT_RELATIONSHIP_CONFIG,thresholds:{'A+':50,A:70,B:50,C:25}}));});
+test('lifetime lifecycle does not decay with rolling score',()=>{const old=events.map(e=>({...e,createdAt:new Date('2026-01-01')}));const r=build({engagements:old,leads:[]});assert.equal(r.grade,'D');assert.equal(r.rollingLifecycle,'Assigned');assert.equal(r.lifecycle,'Activated');assert.equal(r.lifetimeConnectedCalls,4);});
+test('lifetime booking deduplication and provisional evidence',()=>{const old={...leads[0],createdAt:new Date('2026-01-01'),convertedAt:new Date('2026-01-02')};const r=build({leads:[old,old],engagements:[]});assert.equal(r.won,0);assert.equal(r.lifetimeWon,1);assert.equal(r.lifecycle,'Business active');assert.equal(build({leadsAvailable:false}).lifetimeWon,null);});

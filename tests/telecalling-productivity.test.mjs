@@ -1,0 +1,10 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {callPriority,claimBlocked,rankCalls,dailyCallStats,normalizeQualification} from '../lib/telecallingProductivity.mjs';
+const now=Date.parse('2026-11-30T10:00:00Z'), a={id:'a',phone:'9876543210'};
+test('due personal followup before new and retry',()=>{assert.deepEqual(rankCalls([{...a,id:'new'},{...a,id:'retry',telecallerLastCallAt:now-90000000,telecallerLastOutcome:'busy'},{...a,id:'due',telecallerFollowUpAt:now-100,telecallerLastCalledByUid:'u'}],'u',now).map(x=>x.id),['due','new','retry']);});
+test('excludes other followups, assigned, opted out, no phone, qualified',()=>{for(const row of [{...a,telecallerFollowUpAt:now-1,telecallerLastCalledByUid:'x'},{...a,assignedToUid:'x'},{...a,status:'do_not_contact'},{id:'x'},{...a,telecallerQualification:'qualified'}])assert.equal(callPriority(row,'u',now),Infinity);});
+test('active foreign reservation blocks and expired reservation does not',()=>{assert.equal(claimBlocked({...a,telecallerClaimUid:'x',telecallerClaimUntil:now+1},'u',now),true);assert.equal(claimBlocked({...a,telecallerClaimUid:'x',telecallerClaimUntil:now-1},'u',now),false);});
+test('retry cooldown and upcoming reminders',()=>{assert.equal(callPriority({...a,telecallerLastCallAt:now-100,telecallerLastOutcome:'busy'},'u',now),Infinity);assert.equal(callPriority({...a,telecallerFollowUpAt:now+1,telecallerLastCalledByUid:'u'},'u',now),Infinity);});
+test('daily statistics distinguish calls from unique agents in IST',()=>{const row={source:'telecalling',createdAt:now,agentId:'a',callSourceOutcome:'interested'};assert.deepEqual(dailyCallStats([row,row,{...row,createdAt:now-86400000},{...row,source:'other'}],now),{attempts:2,unique:1,connected:2,interested:1,rate:100});});
+test('qualification input is bounded and allowlisted',()=>{assert.deepEqual(normalizeQualification({segments:['FIT','bad'],potential:'bad',profileShared:true,destinations:' Bali '}),{segments:['FIT'],potential:'unknown',profileShared:true,destinations:'Bali'});});

@@ -1,0 +1,5 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {screenRules} from '../scripts/audit-security-rules.mjs';import {readFileSync} from 'node:fs';
+test('flags wildcard authenticated access and unconditional public access',()=>{const x=screenRules('match /{document=**} { allow read, write: if request.auth != null; } match /x/{id} { allow read: if true; }','Firestore');assert.equal(x.length,3);});
+test('does not count commented allow clauses',()=>{assert.deepEqual(screenRules('// allow read: if true;\n match /x/{uid} { allow read: if request.auth.uid == uid; }','Firestore'),[]);});
+test('empty rules cannot pass screening',()=>assert.equal(screenRules('','Storage').length,1));
+test('legacy cash field is excluded from profit readers',()=>{for(const f of ['app/admin/leads/dashboard/page.js','components/admin/dashboard/TeamPerformanceTable.js','lib/dashboard/managementDashboardHelpers.js','lib/exportLeadsCsv.js','app/admin/leads/deleted/page.js'])assert.doesNotMatch(readFileSync(new URL('../'+f,import.meta.url),'utf8'),/actualGrossProfit/);});

@@ -326,7 +326,7 @@ export default function DeletedLeadsPage() {
 
     const totalGrossProfit = leads.reduce(
       (sum, lead) =>
-        sum + Number(lead?.latestGrossProfit || lead?.actualGrossProfit || 0),
+        sum + Number(lead?.latestGrossProfit ?? lead?.expectedGrossProfit ?? 0),
       0
     );
 
@@ -733,8 +733,8 @@ export default function DeletedLeadsPage() {
                         Gross Profit:{" "}
                         <span className="font-bold text-emerald-700">
                           {money(
-                            lead?.latestGrossProfit ||
-                              lead?.actualGrossProfit ||
+                            lead?.latestGrossProfit ??
+                              lead?.expectedGrossProfit ??
                               0
                           )}
                         </span>

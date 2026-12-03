@@ -1,0 +1,9 @@
+"use client";
+import { useState } from 'react';
+import { bookingReadiness, SERVICE_TYPES } from '@/lib/bookingReadiness.mjs';
+import { documentLabel } from '@/lib/bookingOperationsCore.mjs';
+export default function BookingReadiness({lead,documents,loading}) {
+  const [required,setRequired]=useState([]);
+  const result=bookingReadiness(documents,required);
+  return <section className="rounded-2xl border border-slate-200 bg-white p-5 space-y-4"><div><p className="text-xs font-semibold uppercase tracking-widest text-[#BD3046]">Service delivery</p><h2 className="text-xl font-bold text-[#0C2946]">Document readiness</h2><p className="text-sm text-slate-500">Select applicable services for this session. This is a document check, not final travel clearance.</p></div><div className="flex flex-wrap gap-4">{SERVICE_TYPES.map(type=><label key={type} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={required.includes(type)} onChange={e=>setRequired(old=>e.target.checked?[...old,type]:old.filter(t=>t!==type))}/>{documentLabel(type)}</label>)}</div>{loading?<p>Loading document records...</p>:<><div className="rounded-xl bg-slate-50 p-3"><strong className="text-[#0C2946]">{result.completed} / {result.total} document types issued</strong><div className="mt-2 h-2 overflow-hidden rounded-full bg-slate-200"><div className="h-full bg-[#0C2946]" style={{width:`${result.completed/result.total*100}%`}}/></div></div><div className="flex flex-wrap gap-3">{result.tasks.map(t=><span key={t.type} className="rounded-lg border border-slate-200 px-3 py-2 text-xs">{documentLabel(t.type)}: {t.complete?'Issued':'Pending'}</span>)}</div></>}<p className="text-xs text-slate-500">Does not verify every individual service, supplier confirmation, traveller information or payments. Service selection is not saved.</p></section>;
+}

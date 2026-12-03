@@ -265,29 +265,15 @@ export default function PaymentSummaryCard({
         : null;
 
   const actualGrossProfit =
-    lead?.actualGrossProfit !== undefined &&
-    lead?.actualGrossProfit !== null
-      ? getNullableNumber(lead.actualGrossProfit)
+    (lead?.netCashMovement ?? lead?.actualGrossProfit) != null
+      ? getNullableNumber(lead.netCashMovement ?? lead.actualGrossProfit)
       : totalPaymentReceived || totalVendorPaid
         ? totalPaymentReceived - totalVendorPaid
-        : null;
-
-  const pendingProfit =
-    lead?.pendingProfit !== undefined &&
-    lead?.pendingProfit !== null
-      ? getNullableNumber(lead.pendingProfit)
-      : expectedGrossProfit !== null && actualGrossProfit !== null
-        ? expectedGrossProfit - actualGrossProfit
         : null;
 
   const expectedMargin = calculateMarginPercent(
     expectedGrossProfit,
     totalReceivableAmount
-  );
-
-  const actualMargin = calculateMarginPercent(
-    actualGrossProfit,
-    totalPaymentReceived
   );
 
   const customerBalanceTone =
@@ -474,9 +460,9 @@ export default function PaymentSummaryCard({
 
           <SummaryMetric
             icon={TrendingUp}
-            label="Actual Profit"
+            label="Net Cash Movement"
             value={formatMoney(actualGrossProfit, currency)}
-            subValue={`Actual margin: ${formatPercent(actualMargin)}`}
+            subValue="Receipts minus vendor payments; not profit"
             tone={
               actualGrossProfit !== null && actualGrossProfit < 0
                 ? "red"
@@ -486,9 +472,9 @@ export default function PaymentSummaryCard({
 
           <SummaryMetric
             icon={CircleDollarSign}
-            label="Pending Profit"
-            value={formatMoney(pendingProfit, currency)}
-            subValue="Expected profit not yet realized"
+            label="Final Gross Profit"
+            value="Pending reconciliation"
+            subValue="Requires verified final costs"
             tone="amber"
           />
 

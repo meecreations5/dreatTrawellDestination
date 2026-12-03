@@ -6,7 +6,7 @@ import { useParams } from "next/navigation";
 import {
   collection,
   doc,
-  getDoc,
+  getDoc, getDocs, or,
   query,
   where,
   orderBy,
@@ -35,7 +35,10 @@ import {
 } from "lucide-react";
 
 import { db } from "@/lib/firebase";
-import { buildTravelAgentEngagementIntelligence } from "@/lib/travelAgentEngagementIntelligence";
+import { buildRelationshipIntelligence } from "@/lib/relationshipIntelligenceV4.mjs";
+import { useAuth } from "@/hooks/useAuth";
+import { canAccessRecord, canAccess } from "@/lib/rolePermissions";
+import { isAgentOwnedByUser } from "@/lib/agentAssignment.mjs";
 
 import EngagementForm from "./EngagementForm";
 import EngagementCard from "@/components/engagement/EngagementCard";
@@ -187,6 +190,10 @@ function getOutcomeLabel(item = {}) {
 
 export default function EngagementPage() {
   const { agentId } = useParams();
+  const { user, loading: authLoading } = useAuth();
+  const [relationshipLeads, setRelationshipLeads] = useState([]);
+  const [leadEvidenceAvailable, setLeadEvidenceAvailable] = useState(false);
+  const [agentError, setAgentError] = useState("");
   const todayRef = useRef(null);
   const isMobile = useIsMobile();
 
@@ -207,24 +214,38 @@ export default function EngagementPage() {
   ========================== */
 
   useEffect(() => {
-    if (!agentId) return;
-
+    let live=true;
+    setAgent(null); setAgentError(""); setLoading(true); setEngagements([]);
+    if (!agentId || authLoading || !user) return;
     getDoc(doc(db, "travelAgents", agentId)).then(snap => {
-      if (snap.exists()) {
-        setAgent({
-          id: snap.id,
-          ...snap.data()
-        });
-      }
-    });
-  }, [agentId]);
+      if (!live) return;
+      const record=snap.exists()?{...snap.data(),id:snap.id}:null;
+      if (!record || !canAccessRecord(user,"travel_agents.view",record,"travel_agent") || !canAccess(user,"engagements.view") || (!["admin","super_admin"].includes(user.role) && !isAgentOwnedByUser(record,user))) {setAgentError("This agent is not available in your authorised relationship portfolio.");setLoading(false);return;}
+      setAgent(record);
+    }).catch(e=>{if(live){setAgentError(e.message||"Unable to load agent");setLoading(false);}});
+    return ()=>{live=false;};
+  }, [agentId,user,authLoading]);
+
+  useEffect(()=>{
+    let live=true;
+    setRelationshipLeads([]);setLeadEvidenceAvailable(false);
+    if(!agent || agent.id!==agentId || !user || !canAccess(user,"leads.view"))return;
+    const fields=["agentId","travelAgentId","agencyId","travelAgentRefId","agentRefId","travelAgent.id","travelAgent.agentId"];
+    getDocs(query(collection(db,"leads"),or(...fields.map(field=>where(field,"==",agent.id))))).then(snap=>{
+      if(!live)return;
+      const records=snap.docs.map(d=>({...d.data(),id:d.id}));
+      const permitted=records.filter(r=>canAccessRecord(user,"leads.view",r,"lead"));
+      setRelationshipLeads(permitted);setLeadEvidenceAvailable(permitted.length===records.length);
+    }).catch(()=>{if(live)setLeadEvidenceAvailable(false);});
+    return ()=>{live=false;};
+  },[agent,agentId,user,engagements.length]);
 
   /* =========================
      REALTIME ENGAGEMENTS
   ========================== */
 
   useEffect(() => {
-    if (!agentId) return;
+    if (!agentId || agent?.id !== agentId || !user) return;
 
     const q = query(
       collection(db, "engagements"),
@@ -253,10 +274,10 @@ export default function EngagementPage() {
       });
 
       setLoading(false);
-    });
+    }, error=>{setAgentError(error.message||"Unable to load engagements");setLoading(false);});
 
     return () => unsub();
-  }, [agentId]);
+  }, [agentId,agent,user]);
 
   /* =========================
      STATS
@@ -297,11 +318,11 @@ export default function EngagementPage() {
 
   const intelligence = useMemo(() => {
     if (!agent?.id) return null;
-    const result = buildTravelAgentEngagementIntelligence({
-      travelAgents: [agent], engagements, leadsAvailable: false, now: new Date()
+    const result = buildRelationshipIntelligence({
+      travelAgents: [agent], engagements, leads: relationshipLeads, leadsAvailable: leadEvidenceAvailable, now: new Date()
     });
     return result.rows[0] || null;
-  }, [agent, engagements]);
+  }, [agent, engagements, relationshipLeads, leadEvidenceAvailable]);
 
   const latestEngagement = engagements[0] || null;
 
@@ -403,6 +424,7 @@ export default function EngagementPage() {
      LOADING
   ========================== */
 
+  if (agentError || (!authLoading && !user)) return <main className="p-6 text-sm text-amber-800">{agentError || "Sign in to view this agent."}</main>;
   if (!agent || loading) {
     return (
       <main className="p-4 sm:p-6 max-w-7xl mx-auto space-y-6">
@@ -554,18 +576,18 @@ export default function EngagementPage() {
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <div className="flex flex-wrap items-center gap-2">
-                <span className="text-sm font-semibold text-slate-900">30-Day Relationship Engagement</span>
+                <span className="text-sm font-semibold text-slate-900">30-Day Relationship Intelligence</span>
                 <span className={`rounded-full px-2 py-1 text-xs font-bold ${
                   intelligence.grade === "A+" ? "bg-blue-100 text-blue-800" :
                   intelligence.grade === "A" ? "bg-cyan-50 text-cyan-800" :
                   intelligence.grade === "B" ? "bg-slate-100 text-slate-700" : "bg-slate-50 text-slate-600"
-                }`}>{intelligence.grade} · {intelligence.score}/100</span>
+                }`}>{intelligence.grade || "Provisional"} · {intelligence.score}/100</span>
               </div>
               <p className="mt-1 text-xs text-slate-500">
                 Connected calls: {intelligence.connectedCalls} · Outbound WhatsApp/Email: {intelligence.whatsappOutbound + intelligence.emailOutbound} · Documented replies: {intelligence.replyEvents} · Meaningful discussion days: {intelligence.meaningfulDiscussions}
               </p>
             </div>
-            <Link href="/admin/travel-agents/engagement-intelligence" className="text-xs font-semibold text-blue-700 hover:underline">View engagement intelligence →</Link>
+            <div className="space-y-1 text-xs text-slate-600"><p>Lifecycle: {intelligence.lifecycle} · Potential: {intelligence.businessPotential}</p><p>Enquiries: {leadEvidenceAvailable ? intelligence.leads : "Unavailable"} · Bookings: {leadEvidenceAvailable ? intelligence.won : "Unavailable"}</p><p className="font-semibold">Next action: {intelligence.nextAction}</p><p>Score uses rolling 30-day linked records visible to your role.</p><p>Lifetime enquiries: {intelligence.lifetimeLeads ?? "Unavailable"} · Lifetime bookings: {intelligence.lifetimeWon ?? "Unavailable"} · Connected calls: {intelligence.lifetimeConnectedCalls}{intelligence.lifecycleProvisional ? " (lifecycle provisional)" : ""}</p>{intelligence.qualification && <p>Qualification: {(intelligence.qualification.segments || []).join(", ")}</p>}</div>
           </div>
         </section>
       )}

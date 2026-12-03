@@ -22,6 +22,8 @@ import {
 } from "@/lib/engagementProductivity";
 import { resolveUserRole } from "@/lib/rolePermissions";
 import { WORKSTREAMS, roleWorkstream } from "@/lib/workstream";
+import { buildMonthlyImpact } from "@/lib/reporting/businessImpact.mjs";
+import { businessDateKey } from "@/lib/reporting/leadReportingDates.mjs";
 import { calculateOperationalActivityMetrics } from "@/lib/workActivityClassifier";
 
 import {
@@ -915,6 +917,12 @@ export default function TeamDashboardGraph() {
   }, [currentWorkstream, leads, engagements, travelAgents, workTasks, workEvents, engagementTasks, user?.uid]);
 
 
+  const personalImpact = useMemo(() => {
+    const report=buildMonthlyImpact(leads,travelAgents,businessDateKey(new Date()).slice(0,7));
+    const own=report.current.contributors.filter(r=>r.uid===user?.uid);
+    return ["Closing credit","Enquiry creation assist","Telecaller handover assist"].map(role=>({role,wins:own.find(r=>r.role===role)?.wins||0}));
+  },[leads,travelAgents,user?.uid,refreshKey]);
+
   if (fetching) {
     return (
       <div className="space-y-5">
@@ -959,6 +967,12 @@ export default function TeamDashboardGraph() {
 
   return (
     <div className="space-y-5">
+
+      <section className="rounded-2xl border border-slate-200 bg-white p-4 space-y-3">
+        <h2 className="font-bold text-[#0C2946]">My business contribution this month</h2>
+        <p className="text-xs text-slate-600">Recorded credits in loaded personal lead scope only. Handover and historical credits outside this scope may be missing. Credits can overlap and are not additive.</p>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">{personalImpact.map(r=><div key={r.role} className="rounded-xl border p-3"><p className="text-xs text-slate-600">{{"Closing credit":"Business converted","Enquiry creation assist":"Business generated","Telecaller handover assist":"Handover assists"}[r.role]}</p><p className="text-xl font-bold">{r.wins}</p></div>)}</div>
+      </section>
 
       {/* ================= ROLE-BASED PRODUCTIVITY ================= */}
       {currentWorkstream === WORKSTREAMS.LEAD_OPERATIONS ? (

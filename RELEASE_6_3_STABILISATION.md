@@ -1,0 +1,13 @@
+# Release 6.3 — Stabilisation foundation (partial candidate)
+Base: Release 6.2. Corrected five legacy report/export readers that treated actualGrossProfit (cash difference) as profit. Payment cards now label net cash movement and do not present a cash-based margin or pending profit as financial performance. New summary writes include netCashMovement; legacy keys remain for compatibility. No historical rewrite, currency reconciliation or realised-profit ledger integration is claimed. Existing expected-profit fallbacks are unchanged and may still lack verified cost evidence.
+
+Added offline rules screening CLI: `node scripts/audit-security-rules.mjs firestore.rules storage.rules`. It flags common public/auth-only allows and recursive wildcards. It is heuristic and cannot prove security. The source archive includes merge guides but not the authoritative deployed rules. No rules replacement or deployment was performed. Existing background import gates remain unchanged; do not activate. Workflow persistence, claiming, historical snapshots and bulk import remain blocked pending verified rules.
+
+## Production closure gates
+1. Export complete currently deployed Firestore and Storage rules, back up database, identify canonical users/UID mapping and actual role permissions. Remove overlapping broad allows only after mapping every legitimate operation. Protect role changes, financial snapshots, booking documents, agent import jobs/control, claims, and audit history. Default deny unknown paths.
+2. Emulator tests: anonymous/inactive denied; staff cannot promote themselves; relationship manager cannot access unassigned agents; operations staff only access permitted leads; financial records restricted; storage object paths and uploads restricted; issued documents immutable; importer job data server-only. Positive tests for every existing role and workflow. Compare deployed rules to tested rules before activation.
+3. Introduce server-validated operational persistence, append-only audit events, version checks, ledger-linked reconciliation and controlled closure. Preserve original Won date and one booking per lead.
+4. Server-enforced claim and indexed queue, import test progression 10/100/1000/30000 synthetic rows, persistent engagement and attribution, incremental aggregates, backfill and rollback tests.
+5. Install locked dependencies and run production build, browser integration, concurrency and permission tests in isolated environment. Do not treat offline tests as production approval.
+
+Unit/static regression tests: 191 passed. Production build attempted: blocked by missing Next.js executable. Firebase CLI not available; no emulator or live testing. No live changes. This is not a security-complete release.

@@ -1,4 +1,5 @@
 "use client";
+import BookingControlCentre from "@/components/booking-operations/BookingControlCentre";
 import { isCurrentWon, getDealWonEventDate, getLeadCreatedEventDate, isWithinBusinessDates } from "@/lib/reporting/leadReportingDates.mjs";
 
 import { useEffect, useMemo, useState } from "react";
@@ -1021,6 +1022,7 @@ export default function LeadDashboardPage() {
   return (
     <main className="min-h-screen bg-gray-50">
       <div className="max-w-9xl mx-auto px-4 py-6 space-y-6">
+<BookingControlCentre leads={leads} user={user}/>
         {/* ================= BANNER ================= */}
         <section className="rounded-3xl bg-gradient-to-br from-blue-600 via-blue-700 to-indigo-700  overflow-hidden">
           <div className="p-5 md:p-6">

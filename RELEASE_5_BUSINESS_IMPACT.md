@@ -1,0 +1,15 @@
+# Release 5 — Business Impact & Reporting (development candidate)
+Base: Release 4.1, 30 November 2026.
+
+## Changes
+- Admin dashboard: independent reporting month and previous month comparison for verified booked INR, wins, enquiries, latest recorded quote dispatch, same-month enquiry cohort conversion, and repeat bookings for ID-linked agents. Uses existing team-scoped loaded lead data and existing canonical confirmed finance calculator. Historical results reflect currently won records, not immutable historical snapshots. The monthly panel has its own date filter; the existing dashboard global date filter does not apply to it.
+- Contribution report: persisted dealWonExecutiveUid receives primary booked INR; engagement-origin lead creator receives an enquiry creation assist; recorded telecaller handoff before lead creation receives an assist. The closing field is the existing recorded closing responsibility, not necessarily the person who clicked Convert. No guess from current owner, no duplicate monetary allocation; missing closing identities and undated won records are disclosed. Handoff is the current stored handover, not immutable history. Assist counts overlap. Missing evidence remains unattributed.
+- Admin contribution CSV export with formula escaping. Existing confirmed business group breakdown displays Pending review instead of zero when no booking amounts are verified; stable group keys use identity.
+- User dashboard: personal current-month contribution counts only, using existing scoped loaded records. No new financial values exposed. Coverage is incomplete where downstream leads are not in the personal scope.
+- Existing booked value, cost, expected gross profit, destination and agent drilldowns retained. No accounting recognition or FX estimation added.
+
+## Scope status
+R5-A/B/C: candidate, loaded scope. R5-D: partial, three evidence-based roles; immutable attribution and operations/lead handling credit pending. R5-E/G/H: existing reconciled grouping/finance retained; no new complete agent analytics or cash reconciliation. R5-F: same-month cohort only. R5-I: partial personal counts, no new role-specific dashboards. R5-J: current/previous month comparison only. R5-K: contribution CSV plus existing drilldowns. R5-L: no database aggregation or indexes; no additional reads but existing broad admin reads remain. R5-M: 172 unit/regression tests pass (7 new), syntax parsed for four modified JSX files, module syntax checked. Production build failed because Next.js is not installed. No browser, Firebase integration or load tests.
+
+## Validation and deployment
+Use local/test environment, not production until dependencies/build, role restrictions, database rules and end-to-end checks are verified. No Firebase rules, indexes, functions or live records changed. Verify September lead won in October, duplicate lead input, missing finance/attribution, month boundary, reopened leads, overlapping assists, exported CSV, and personal access scope. Existing permissive rules remain a critical blocker. Earlier release limitations remain open.

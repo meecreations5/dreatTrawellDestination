@@ -4,12 +4,13 @@ import { useDeferredValue, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { collection, getDocs, query, where, or, orderBy, documentId, limit, startAfter } from "firebase/firestore";
 import { Building2, CalendarClock, CheckCircle2, ExternalLink, Mail, Phone, RefreshCcw, Search, Users } from "lucide-react";
+import RelationshipPortfolioV4 from "@/components/engagement/RelationshipPortfolioV4";
 import { readCursorPages } from "@/lib/readCursorPages.mjs";
 import { db } from "@/lib/firebase";
 import { useAuth } from "@/hooks/useAuth";
 import { canAccess, canAccessRecord } from "@/lib/rolePermissions";
 import { isAgentOwnedByUser } from "@/lib/agentAssignment.mjs";
-import { getPreferredTelecallingContact, telephoneHref, emailHref } from "@/lib/telecallingContacts.mjs";
+import { getTelecallingContactSearchText, getPreferredTelecallingContact, telephoneHref, emailHref } from "@/lib/telecallingContacts.mjs";
 import { telecallingTimeMs } from "@/lib/telecallingActivity.mjs";
 
 const clean = value => String(value || "").trim();
@@ -35,22 +36,16 @@ export default function MyTravelAgentsPage() {
   const deferredSearch = useDeferredValue(search);
   const [view, setView] = useState("all");
   const [page, setPage] = useState(1);
+  useEffect(() => { const refreshOnFocus = () => setRefresh(n => n + 1); window.addEventListener("focus", refreshOnFocus); return () => window.removeEventListener("focus", refreshOnFocus); }, []);
   const authorised = Boolean(user?.active !== false && canAccess(user, "travel_agents.view"));
 
   useEffect(() => {
     if (authLoading) return;
     if (!user || !authorised) { setAgents([]); setLoading(false); return; }
     let live = true;
-    const uid = clean(user.uid || user.id);
-    const email = clean(user.email || user.workEmail || user.officialEmail).toLowerCase();
-    const filters = [
-      uid && ["assignedToUid", uid],
-      uid && ["accountManagerUid", uid],
-      email && ["assignedToEmail", email],
-      email && ["assignedTo", email],
-      uid && ["relationshipManagerUid", uid],
-      email && ["relationshipManagerEmail", email]
-    ].filter(Boolean);
+    const ids = [...new Set([user.uid, user.id, user.userId].map(clean).filter(Boolean))];
+    const emails = [...new Set([user.email, user.workEmail, user.officialEmail].map(clean).filter(Boolean).flatMap(email => [email, email.toLowerCase()]))];
+    const filters = [...ids.flatMap(uid => ["assignedToUid", "accountManagerUid", "relationshipManagerUid"].map(field => [field, uid])), ...emails.flatMap(email => ["assignedToEmail", "assignedTo", "relationshipManagerEmail"].map(field => [field, email]))];
     if (!filters.length) { setError("Your CRM user needs a valid UID or email before agent assignments can be displayed."); setLoading(false); return; }
     setLoading(true); setError(""); setAgents([]);
     const base = collection(db, "travelAgents");
@@ -89,15 +84,14 @@ export default function MyTravelAgentsPage() {
   }, [user, authLoading, authorised, refresh]);
 
   const filtered = useMemo(() => agents.filter(agent => {
-    const contact = getPreferredTelecallingContact(agent);
     const term = deferredSearch.trim().toLowerCase();
     if (view === "introduction" && clean(agent.telecallerHandoffAt) === "" && clean(agent.handoffStatus) === "") return false;
     if (["overdue","today","upcoming"].includes(view) && dueBucket(agent) !== view) return false;
-    return !term || [agent.agencyName, agent.name, agent.agentCode, contact.name, contact.phone, contact.email, agent.address?.city].some(value => clean(value).toLowerCase().includes(term));
+    return !term || getTelecallingContactSearchText(agent).includes(term);
   }), [agents, deferredSearch, view]);
-  const pageCount = Math.max(1, Math.ceil(filtered.length / 40));
+  const pageCount = Math.max(1, Math.ceil(filtered.length / 50));
   const safePage = Math.min(page, pageCount);
-  const visible = filtered.slice((safePage - 1) * 40, safePage * 40);
+  const visible = useMemo(() => filtered.slice((safePage - 1) * 50, safePage * 50), [filtered,safePage]);
   const due = agents.filter(agent => ["overdue","today"].includes(dueBucket(agent))).length;
 
   if (authLoading) return <main className="p-6 text-sm text-slate-500">Checking team access...</main>;
@@ -113,8 +107,9 @@ export default function MyTravelAgentsPage() {
       <div className="rounded-2xl border border-slate-100 bg-white p-4"><p className="text-xs text-slate-500">Follow-ups due / overdue</p><p className="mt-1 text-2xl font-bold text-amber-700">{due}</p></div>
       <div className="col-span-2 rounded-2xl border border-slate-100 bg-white p-4 sm:col-span-1"><p className="text-xs text-slate-500">Telecaller handovers</p><p className="mt-1 text-2xl font-bold text-blue-700">{agents.filter(a => Boolean(a.telecallerHandoffAt)).length}</p></div>
     </div>
+    {!loading && <RelationshipPortfolioV4 agents={agents} user={user}/> }
     <div className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4 sm:flex-row sm:items-center">
-      <label className="relative min-w-0 flex-1"><Search size={16} className="absolute left-3 top-3 text-slate-400"/><input className="w-full rounded-xl border border-slate-200 py-2.5 pl-10 pr-3 text-sm" placeholder="Search assigned agency, phone, SPOC or city" value={search} onChange={e => { setSearch(e.target.value); setPage(1); }}/></label>
+      <label className="relative min-w-0 flex-1"><Search size={16} className="absolute left-3 top-3 text-slate-400"/><input className="w-full rounded-xl border border-slate-200 py-2.5 pl-10 pr-3 text-sm" placeholder="Search assigned agency, phone, SPOC, email, city or state" value={search} onChange={e => { setSearch(e.target.value); setPage(1); }}/></label>
       <select value={view} onChange={e=>{setView(e.target.value);setPage(1);}} className="rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm"><option value="all">All my agents</option><option value="overdue">Overdue</option><option value="today">Due today</option><option value="upcoming">Upcoming follow-ups</option><option value="introduction">Telecaller handovers</option></select>
     </div>
     {error && <div role="alert" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">{error}</div>}

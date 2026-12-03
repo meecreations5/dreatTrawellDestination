@@ -50,7 +50,7 @@ import { ENGAGEMENT_OUTCOME_OPTIONS } from "@/lib/engagementIntentMap";
 import { isSuccessfulEngagementConnection } from "@/lib/engagementProductivity";
 import { getDealWonEventDate, getQuotationSentEventDate, getLeadCreatedEventDate, isCurrentWon, isWithinBusinessDates } from "@/lib/reporting/leadReportingDates.mjs";
 import { buildRelationshipPerformance } from "@/lib/reporting/relationshipPerformance.mjs";
-import { buildTravelAgentEngagementIntelligence } from "@/lib/travelAgentEngagementIntelligence";
+import { buildRelationshipIntelligence as buildTravelAgentEngagementIntelligence } from "@/lib/relationshipIntelligenceV4.mjs";
 import RelationshipPerformancePanel from "@/components/admin/dashboard/engagements/RelationshipPerformancePanel";
 import { calculateOperationalActivityMetrics, classifyOperationalActivity, getOperationalWorkUnitKey, isOperationalCompletionEvent } from "@/lib/workActivityClassifier";
 

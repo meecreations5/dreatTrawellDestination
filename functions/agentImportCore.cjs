@@ -101,7 +101,7 @@ const buildAgentPayload = (row, generatedAgentCode, timestamp) => {
   const spocMobile = clean(pick(row, ["SPOC Mobile", "spocMobile"]));
 
   const genericEmail = clean(pick(row, ["Email", "genericEmail"]));
-  const genericPhone = clean(pick(row, ["Phone", "genericPhone"]));
+  const genericPhone = clean(pick(row, ["Phone", "Phone Number", "genericPhone"]));
 
   return {
     accountManagerUid: clean(
@@ -160,15 +160,9 @@ const buildAgentPayload = (row, generatedAgentCode, timestamp) => {
     preferredCommunication: {
       call: toBool(pick(row, ["Preferred Call", "preferredCall"])),
       email:
-        clean(pick(row, ["Preferred Email", "preferredEmail"])) === ""
-          ? true
-          : toBool(pick(row, ["Preferred Email", "preferredEmail"])),
+        toBool(pick(row, ["Preferred Email", "preferredEmail"])),
       whatsapp:
-        clean(pick(row, ["Preferred Whatsapp", "preferredWhatsapp"])) === ""
-          ? true
-          : toBool(
-              pick(row, ["Preferred Whatsapp", "preferredWhatsapp"])
-            )
+        toBool(pick(row, ["Preferred Whatsapp", "preferredWhatsapp"]))
     },
 
     preferredLanguage:

@@ -1443,6 +1443,7 @@ export default function UserTravelAgentsPage() {
   return (
     <main className="min-h-screen bg-gray-50">
       <div className="mx-auto max-w-9xl space-y-5 px-4 py-6">
+        <div className="rounded-xl border border-blue-100 bg-blue-50 p-3 text-sm text-blue-900">Looking for an assigned travel agent? <Link href="/my-travel-agents" className="font-semibold underline">Search your complete assigned portfolio</Link> without loading the general directory.</div>
         {directoryPartial && <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Showing a loaded subset of the directory. Search, filters, sort and statistics apply to these records only. <button type="button" className="underline mr-3" onClick={() => setDirectoryLimit(n => n + 200)}>Load 200 more</button><button type="button" className="underline" onClick={() => setDirectoryLimit(0)}>Search complete directory</button></div>}
         {/* HEADER */}
         <div className="rounded-3xl bg-gradient-to-br from-blue-600 via-blue-700 to-indigo-700 p-5">

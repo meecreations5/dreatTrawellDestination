@@ -41,6 +41,7 @@ import { WORKSTREAMS, roleWorkstream, workstreamShortLabel } from "@/lib/workstr
 
 /* DASHBOARD COMPONENTS */
 import DashboardKpiCard from "@/components/admin/dashboard/DashboardKpiCard";
+import BusinessImpactPanel from "@/components/admin/dashboard/BusinessImpactPanel";
 import ConfirmedBusinessPanel from "@/components/admin/dashboard/ConfirmedBusinessPanel";
 import { businessDateKey } from "@/lib/reporting/leadReportingDates.mjs";
 import { summarizeConfirmedBusiness, getBookingFinance, groupConfirmedBusiness, formatInr } from "@/lib/reporting/businessIntelligence.mjs";
@@ -1880,6 +1881,7 @@ export default function AdminDashboardGraph() {
 
 
         <ConfirmedBusinessPanel summary={confirmedBusiness} label="Confirmed Business · Selected Won Period" />
+        <BusinessImpactPanel leads={teamScopedLeads} agents={travelAgents} />
 
         <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           <ExecutiveKpiCard title="New Enquiries" value={leadTotals.total} helper="Created in the selected period" icon={LineChart} tone="blue" onClick={() => openInsight("activeLeads")} />

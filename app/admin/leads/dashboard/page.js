@@ -239,7 +239,6 @@ function getLeadAmount(lead) {
 
 function getGrossProfit(lead) {
   return (
-    getNumber(lead.actualGrossProfit) ||
     getNumber(lead.grossProfit) ||
     getNumber(lead.expectedGrossProfit) ||
     0

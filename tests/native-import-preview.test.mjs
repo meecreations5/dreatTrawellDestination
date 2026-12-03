@@ -1,0 +1,11 @@
+import test from 'node:test';import assert from 'node:assert/strict';
+import {autoMapAgentColumns,localAgentPreview} from '../lib/agentImportPreview.mjs';
+import {parseAgentCsv,mapAgentRows} from '../lib/agentImportCsv.mjs';
+import {createRequire} from 'node:module';const require=createRequire(import.meta.url);
+const {trustedImportAdmin}=require('../functions/agentImportAccess.cjs');const {prepare}=require('../functions/agentImportCore.cjs');
+test('actual CSV phone header mapped automatically',()=>assert.equal(autoMapAgentColumns(['Agency Name','Phone Number']).Phone,1));
+test('canonical header takes precedence over alias',()=>assert.equal(autoMapAgentColumns(['Phone Number','Phone']).Phone,1));
+test('local preview preserves order and flags duplicates and invalid rows',()=>{const p=localAgentPreview([{ 'Agency Name':'A travel',City:'Mumbai',Phone:'9876543210'},{'Agency Name':'B travel',Phone:'+91 9876543210'},{'Agency Name':'',City:'Delhi'}]);assert.deepEqual(p.counts,{total:3,ready:1,duplicate:1,invalid:1});assert.deepEqual(p.results.map(r=>r.row),[1,2,3]);});
+test('30k rows local preview',()=>{const csv='Agency Name,City,Phone Number\n'+Array.from({length:30000},(_,i)=>`Agency ${i},Mumbai,${9000000000+i}`).join('\n');const p=parseAgentCsv(csv);assert.equal(localAgentPreview(mapAgentRows(p.records,autoMapAgentColumns(p.headers))).counts.ready,30000);});
+test('trusted import UID requires exact server allowlist membership',()=>{assert.equal(trustedImportAdmin('admin',''),false);assert.equal(trustedImportAdmin('admin','admin2'),false);assert.equal(trustedImportAdmin('admin','other, admin '),true);});
+test('missing communication preferences do not opt in',()=>{const p=prepare({'Agency Name':'Travel','Phone Number':'9876543210'},'admin',null);assert.equal(p.payload.genericContact.phone,'9876543210');assert.deepEqual(p.payload.preferredCommunication,{call:false,email:false,whatsapp:false});});

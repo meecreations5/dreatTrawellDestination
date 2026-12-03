@@ -1,0 +1,11 @@
+# Release 5.1 — Business Intelligence and Attribution candidate
+Base: Release 5, 30 November 2026.
+
+- Dedicated responsive CSS module for monthly business panel, softer borders, navy hero, separate contribution tables and month-over-month comparisons (percentage points for rates).
+- Expected gross profit, verified cost and weighted gross margin use the existing confirmed INR snapshot totals; no unverified costs are treated as zero. Final realised profit is not implemented.
+- Both manual and engagement-origin lead creators receive generation credit. The persisted conversion-time assignee receives conversion credit. These are responsibility categories, not verified job titles; admin-created leads receive creator credit too. Legacy records use recorded creator and recorded Deal Won executive only, not current assignment. Legacy closing executive may differ from actual operations handler.
+- New stage and payment conversion paths capture creator and assigned executive identities in bookingAttribution; later assignment changes do not affect this snapshot. Reopening clears the active snapshot. This is not immutable history or server-enforced. Payment-driven conversion is still provisional under the existing workflow.
+- Each contributor shows full verified contribution value in their own category; the company totals still count each booking once. CSV separates primary value from overlapping contribution value. Personal panel labels updated; coverage remains limited to loaded scoped leads.
+- Missing attribution is listed with lead links; finance review links to existing Admin verification screen. No new manual attribution editing or historical migration, no automatic guesses. Existing handover attribution remains limited to current recorded handover.
+- 177 unit tests pass (5 added); seven changed JS/JSX modules parsed successfully using TypeScript parser. Production build blocked: next not installed. No browser visual verification, live Firebase, permission or concurrency tests. No functions/index/rules changes; existing permissive Firestore rules remain a production blocker.
+- Remaining: realised profit, permanent audit/history, admin historical attribution correction, full role-specific analytics, aggregation, historical snapshots, broader attribution queries and live testing. Use controlled test environment only.

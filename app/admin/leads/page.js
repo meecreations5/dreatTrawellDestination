@@ -1,4 +1,5 @@
 "use client";
+import BookingControlCentre from "@/components/booking-operations/BookingControlCentre";
 
 import { useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -696,6 +697,7 @@ export default function AdminLeadsPage() {
         </div>
       </div>
 
+<BookingControlCentre leads={activeLeads.filter(lead => scope.team === "all" || [getLeadOwner(lead),getLeadAssignee(lead)].some(identity => {const member=getMemberForLeadIdentity(identity);return member && teamMatchesScope(member.team,scope.team);}))} user={user} adminMode userLookup={userLookup}/>
       <AdminLeadFilters
         view={view}
         setView={setView}

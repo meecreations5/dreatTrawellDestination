@@ -339,9 +339,8 @@ export default function LeadPaymentsTab({
           : null;
 
     const actualProfit =
-      lead?.actualGrossProfit !== null &&
-      lead?.actualGrossProfit !== undefined
-        ? getNullableNumber(lead.actualGrossProfit)
+      (lead?.netCashMovement ?? lead?.actualGrossProfit) != null
+        ? getNullableNumber(lead.netCashMovement ?? lead.actualGrossProfit)
         : totalPaymentReceived || totalVendorPaid
           ? totalPaymentReceived - totalVendorPaid
           : null;
@@ -491,7 +490,7 @@ export default function LeadPaymentsTab({
 
           <MiniStat
             icon={ShieldCheck}
-            label="Actual Profit"
+            label="Net Cash Movement"
             value={formatMoney(
               paymentSnapshot.actualProfit,
               paymentSnapshot.currency

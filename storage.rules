@@ -1,0 +1,26 @@
+rules_version = '2';
+service firebase.storage {
+ match /b/{bucket}/o {
+  function active() { return request.auth != null && firestore.exists(/databases/(default)/documents/users/$(request.auth.uid)) && firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.get('active',false) == true; }
+  function role() { return firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.get('role',''); }
+  function admin() { return active() && role() in ['admin','super_admin']; }
+  function staff() { return active() && role() != 'telecaller'; }
+  function lead(id) { return firestore.get(/databases/(default)/documents/leads/$(id)).data; }
+  function owns(id) { return staff() && (lead(id).get('assignedToUid','') == request.auth.uid || lead(id).get('createdByUid','') == request.auth.uid || lead(id).get('ownerUid','') == request.auth.uid); }
+  function readLead(id) { return staff() && (admin() || role() in ['manager','finance'] || owns(id)); }
+  function writeLead(id) { return staff() && (admin() || role() == 'manager' || lead(id).get('assignedToUid','') == request.auth.uid); }
+  function money() { return active() && role() in ['admin','super_admin','finance']; }
+  function file(max) { return request.resource != null && request.resource.size < max * 1024 * 1024 && (request.resource.contentType.matches('image/.*') || request.resource.contentType in ['application/pdf','application/msword','application/vnd.openxmlformats-officedocument.wordprocessingml.document','application/vnd.ms-excel','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','application/vnd.ms-powerpoint','application/vnd.openxmlformats-officedocument.presentationml.presentation','video/mp4','video/quicktime']); }
+  match /destinations/{path=**} { allow read: if true; allow create,update: if admin() && file(50); allow delete: if admin(); }
+  match /branding/{name} { allow read: if true; allow create,update: if admin() && file(2) && request.resource.contentType.matches('image/.*'); allow delete: if admin(); }
+  match /travel-agents/{path=**} { allow read,delete: if admin(); allow create,update: if admin() && file(50); }
+  match /vendor-quotes/{id}/{vendor}/{name} { allow read: if readLead(id); allow create,update: if writeLead(id) && file(10); allow delete: if admin(); }
+  match /repository-assets/{path=**} { allow read: if staff(); allow create,update: if admin() && file(50); allow delete: if admin(); }
+  match /documents/{path=**} { allow read: if admin(); allow create,update: if admin() && file(50); allow delete: if admin(); }
+  match /uploads/lead-references/{uid}/{name} { allow read: if admin() || (active() && request.auth.uid == uid); allow create: if staff() && request.auth.uid == uid && file(10); allow delete: if admin(); }
+  match /lead-payments/{kind}/{id}/{name} { allow read: if money() && kind in ['customer-receipts','vendor-proofs']; allow create: if money() && kind in ['customer-receipts','vendor-proofs'] && file(10); allow delete: if admin(); }
+  match /invoices/{kind}/{id}/{vendor}/{name} { allow read: if money(); allow create: if money() && file(10); allow delete: if admin(); }
+  match /quotation-pdfs/{id}/{path=**} { allow read: if readLead(id); allow write: if false; }
+  match /{path=**} { allow read,write: if false; }
+ }
+}

@@ -7,12 +7,14 @@ import { onSnapshot } from "firebase/firestore";
 import { AlertCircle, ArrowDown, ArrowLeft, ArrowUp, CheckCircle2, ClipboardCheck, Download, FileText, Hotel, Loader2, Plus, Save, ShieldCheck, Trash2 } from "lucide-react";
 import {
   customerSafeBookingDocument, defaultHotelPolicies, hotelDraftFromLead, itineraryDraftFromLead,
-  isWonBookingLead, newItineraryDay, safeDocumentFilename, validateBookingDocument
+  isWonBookingLead, newItineraryDay, safeDocumentFilename, validateBookingDocument, isServiceVoucher, serviceDraftFromLead, serviceFields, documentLabel
 } from "@/lib/bookingOperationsCore.mjs";
 import {
   bookingDocumentsRef, canApproveBookingOperations, canEditBookingOperations,
   changeBookingDocumentState, createBookingRevision, saveBookingDraft
 } from "@/lib/bookingOperationsService";
+import OperationalWorkflow from "./OperationalWorkflow";
+import BookingReadiness from "./BookingReadiness";
 import { canAccessRecord } from "@/lib/rolePermissions";
 
 const field = "mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm outline-none transition focus:border-blue-400 focus:ring-2 focus:ring-blue-100 disabled:bg-slate-50";
@@ -81,6 +83,10 @@ function ItineraryPreview({ document: data }) {
   </article>;
 }
 
+function ServiceVoucherPreview({document: data}) {
+  return <article className="bg-white p-8 text-slate-900"><Image src="/logo.png" alt="DreamTrawell" width={180} height={70} unoptimized/><h2 className="mt-5 border-b-2 border-[#BD3046] pb-3 text-xl font-bold text-[#0C2946]">{documentLabel(data.type)}</h2><p className="my-3 text-xs">{data.status==='issued'?'ISSUED':'PREVIEW - NOT ISSUED'} | Revision {data.revision || 1}</p><table className="w-full"><tbody>{[['Booking reference',data.bookingId],['Guests',data.guestNames],['Passengers',data.passengerCount],['Destination',data.destination],...serviceFields.map(([key,label])=>[label,data[key]])].map(([label,value])=><A4Line key={label} title={label}>{value}</A4Line>)}</tbody></table><p className="mt-6 text-xs">Assistance: {data.emergencyPhone} | {data.supportEmail}</p></article>;
+}
+
 export default function BookingOperationsWorkspace({ lead, user, adminMode = false }) {
   const [documents, setDocuments] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -119,7 +125,7 @@ export default function BookingOperationsWorkspace({ lead, user, adminMode = fal
   const change = (key,value) => setForm(previous => ({ ...previous, [key]:value }));
   const fresh = type => {
     setError(""); setNotice(""); setSelectedId("");
-    setForm(type === 'itinerary' ? itineraryDraftFromLead(lead) : hotelDraftFromLead(lead));
+    setForm(type === 'itinerary' ? itineraryDraftFromLead(lead) : isServiceVoucher(type) ? serviceDraftFromLead(lead,type) : hotelDraftFromLead(lead));
   };
   const choose = document => { setError(""); setNotice(""); setSelectedId(document.id); setForm(document); };
   const work = async (call, success) => {
@@ -150,16 +156,18 @@ export default function BookingOperationsWorkspace({ lead, user, adminMode = fal
   return <main className="mx-auto max-w-[1560px] space-y-5 px-4 py-6 sm:px-6">
     <Link href={`${adminMode ? '/admin' : ''}/leads/${encodeURIComponent(leadId)}`} className="inline-flex items-center gap-2 text-sm font-semibold text-blue-700"><ArrowLeft size={16}/> Back to Lead {lead.leadCode || ''}</Link>
     <div className="rounded-2xl border border-slate-200 bg-white p-5"><p className="text-xs font-bold uppercase tracking-widest text-blue-700">Confirmed lead · One booking</p><div className="mt-1 flex flex-wrap items-center justify-between gap-3"><div><h1 className="text-2xl font-bold text-slate-900">Booking Operations</h1><p className="mt-1 text-sm text-slate-500">Create separate hotel vouchers and a final itinerary without changing Deal Won financial or reporting figures.</p></div><span className="rounded-full bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-700">{lead.leadCode || leadId}</span></div></div>
+    <OperationalWorkflow key={leadId} allowedEdit={allowedEdit}/>
+    <BookingReadiness key={leadId} lead={lead} documents={documents} loading={loading} />
     <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">{[["Total documents",documents.length],["Hotel vouchers",documents.filter(d=>d.type==='hotel_voucher').length],["Itineraries",documents.filter(d=>d.type==='itinerary').length],["Issued",documents.filter(d=>d.status==='issued').length]].map(([name,count])=><div key={name} className="rounded-xl border border-slate-200 bg-white p-3"><p className="text-xs text-slate-500">{name}</p><p className="mt-1 text-2xl font-bold text-slate-900">{count}</p></div>)}</div>
     {(error || notice) && <div role="status" className={`flex items-start gap-2 rounded-xl border p-3 text-sm ${error ? 'border-rose-200 bg-rose-50 text-rose-800' : 'border-emerald-200 bg-emerald-50 text-emerald-800'}`}>{error ? <AlertCircle size={16}/> : <CheckCircle2 size={16}/>}<span>{error || notice}</span></div>}
     <div className="grid gap-5 xl:grid-cols-[265px_minmax(0,1fr)]">
       <aside className="self-start space-y-3 rounded-2xl border border-slate-200 bg-white p-4 xl:sticky xl:top-24"><h2 className="text-sm font-bold text-slate-900">Travel documents</h2>
-        {allowedEdit && <div className="grid grid-cols-2 gap-2"><button type="button" onClick={()=>fresh('hotel_voucher')} className={`${button} border border-blue-200 bg-blue-50 text-blue-700`}><Hotel size={14}/> Hotel</button><button type="button" onClick={()=>fresh('itinerary')} className={`${button} border border-blue-200 bg-blue-50 text-blue-700`}><Plus size={14}/> Itinerary</button></div>}
-        {loading ? <p className="text-xs text-slate-500">Loading documents...</p> : !documents.length ? <p className="rounded-lg bg-slate-50 p-3 text-xs text-slate-500">No saved travel documents yet. Start with a hotel voucher or the final itinerary.</p> : <div className="space-y-2">{documents.map(item=><button key={item.id} type="button" onClick={()=>choose(item)} className={`w-full rounded-xl border p-3 text-left ${selectedId===item.id?'border-blue-400 bg-blue-50':'border-slate-200 bg-white hover:bg-slate-50'}`}><span className="flex items-center justify-between gap-1 text-xs font-semibold text-slate-800">{item.type==='hotel_voucher' ? <><Hotel size={13}/> {item.hotelName || 'Hotel voucher'}</> : <><FileText size={13}/> {item.title || 'Itinerary'}</>}</span><span className="mt-2 flex items-center justify-between text-[11px] text-slate-500"><span>Revision {item.revision || 1}</span><span className={item.status==='issued'?'font-bold text-emerald-700':item.status==='approved'?'font-bold text-blue-700':'text-amber-700'}>{item.status}</span></span></button>)}</div>}
+        {allowedEdit && <div className="grid grid-cols-2 gap-2"><button type="button" onClick={()=>fresh('hotel_voucher')} className={`${button} border border-blue-200 bg-blue-50 text-blue-700`}><Hotel size={14}/> Hotel</button><button type="button" onClick={()=>fresh('itinerary')} className={`${button} border border-blue-200 bg-blue-50 text-blue-700`}><Plus size={14}/> Itinerary</button>{process.env.NEXT_PUBLIC_DT_R6_SERVICE_VOUCHERS === 'true' && ['transfer_voucher','activity_voucher'].map(type=><button key={type} type="button" onClick={()=>fresh(type)} className={`${button} border border-slate-200 text-[#0C2946]`}>{documentLabel(type)}</button>)}</div>}
+        {loading ? <p className="text-xs text-slate-500">Loading documents...</p> : !documents.length ? <p className="rounded-lg bg-slate-50 p-3 text-xs text-slate-500">No saved travel documents yet. Start with a hotel voucher or the final itinerary.</p> : <div className="space-y-2">{documents.map(item=><button key={item.id} type="button" onClick={()=>choose(item)} className={`w-full rounded-xl border p-3 text-left ${selectedId===item.id?'border-blue-400 bg-blue-50':'border-slate-200 bg-white hover:bg-slate-50'}`}><span className="flex items-center justify-between gap-1 text-xs font-semibold text-slate-800">{item.type==='hotel_voucher' ? <><Hotel size={13}/> {item.hotelName || 'Hotel voucher'}</> : <><FileText size={13}/> {item.title || item.serviceName || documentLabel(item.type)}</>}</span><span className="mt-2 flex items-center justify-between text-[11px] text-slate-500"><span>Revision {item.revision || 1}</span><span className={item.status==='issued'?'font-bold text-emerald-700':item.status==='approved'?'font-bold text-blue-700':'text-amber-700'}>{item.status}</span></span></button>)}</div>}
         <p className="border-t border-slate-100 pt-3 text-[11px] leading-4 text-slate-500">Operations verifies and approves drafts. Issued documents are locked; corrections create a new revision.</p>
       </aside>
       <div className="min-w-0 space-y-5"><section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
-        <div className="flex flex-wrap items-center justify-between gap-2"><div><p className="text-xs font-semibold uppercase tracking-wide text-slate-500">{form.type==='hotel_voucher'?'Hotel Voucher Builder':'Final Itinerary Builder'}</p><h2 className="mt-1 text-xl font-bold text-slate-900">{selectedDoc ? `${selectedDoc.type==='hotel_voucher'?'Hotel Voucher':'Final Itinerary'} · R${selectedDoc.revision || 1}` : 'New document draft'}</h2></div><span className={`rounded-full px-3 py-1 text-xs font-semibold ${selectedDoc?.status==='issued'?'bg-emerald-50 text-emerald-700':selectedDoc?.status==='approved'?'bg-blue-50 text-blue-700':'bg-amber-50 text-amber-700'}`}>{selectedDoc?.status || 'draft'}</span></div>
+        <div className="flex flex-wrap items-center justify-between gap-2"><div><p className="text-xs font-semibold uppercase tracking-wide text-slate-500">{documentLabel(form.type)+' Builder'}</p><h2 className="mt-1 text-xl font-bold text-slate-900">{selectedDoc ? `${documentLabel(selectedDoc.type)} · R${selectedDoc.revision || 1}` : 'New document draft'}</h2></div><span className={`rounded-full px-3 py-1 text-xs font-semibold ${selectedDoc?.status==='issued'?'bg-emerald-50 text-emerald-700':selectedDoc?.status==='approved'?'bg-blue-50 text-blue-700':'bg-amber-50 text-amber-700'}`}>{selectedDoc?.status || 'draft'}</span></div>
         {isLocked && <p className="mt-3 rounded-lg bg-blue-50 px-3 py-2 text-xs text-blue-800">This approved/issued version is locked to protect the guest record. Create a revision to edit it.</p>}
         <div className="mt-5 grid gap-4 sm:grid-cols-2">
           <Input label="Booking ID" required value={form.bookingId} onChange={v=>change('bookingId',v)} disabled={isLocked || !allowedEdit}/>
@@ -181,7 +189,7 @@ export default function BookingOperationsWorkspace({ lead, user, adminMode = fal
             <Input label="Meal plan" required value={form.mealPlan} onChange={v=>change('mealPlan',v)} disabled={isLocked || !allowedEdit}/>
             <div className="sm:col-span-2"><Area label="Special instructions" value={form.remarks} onChange={v=>change('remarks',v)} disabled={isLocked || !allowedEdit}/></div>
             <div className="sm:col-span-2"><Area label="Hotel terms (one policy per line, destination-specific)" rows={8} value={form.policies} onChange={v=>change('policies',v)} disabled={isLocked || !allowedEdit} placeholder={defaultHotelPolicies.join('\n')}/><p className="mt-1 text-[11px] text-amber-700">Confirm cancellation, local fees and check-in rules for this hotel. No Dubai-specific terms are inserted into other destinations.</p></div>
-          </> : <>
+          </> : isServiceVoucher(form.type) ? <>{serviceFields.map(([key,label])=><Input key={key} label={label} value={form[key]} type={key==='serviceDate'?'date':key==='serviceTime'?'time':'text'} onChange={v=>change(key,v)} disabled={isLocked || !allowedEdit}/>)}</> : <>
             <div className="sm:col-span-2"><Input label="Itinerary title" value={form.title} required onChange={v=>change('title',v)} disabled={isLocked || !allowedEdit}/></div>
             <Input label="Arrival date" type="date" value={form.arrivalDate} onChange={v=>change('arrivalDate',v)} disabled={isLocked || !allowedEdit}/>
             <Input label="Departure date" type="date" value={form.departureDate} onChange={v=>change('departureDate',v)} disabled={isLocked || !allowedEdit}/>
@@ -206,7 +214,7 @@ export default function BookingOperationsWorkspace({ lead, user, adminMode = fal
         </div>
         <p className="mt-2 text-[11px] text-slate-500">PDF export is available after approval. Issue the document before sharing it with guests. Original issued versions remain preserved for audit.</p>
       </section>
-      <section className="overflow-hidden rounded-2xl border border-slate-200 bg-slate-100 p-3 sm:p-5"><div className="mb-4 flex items-center justify-between"><h2 className="text-sm font-bold text-slate-800">Guest PDF preview</h2><span className="text-xs text-slate-500">A4 portrait · Price-free</span></div><div ref={previewRef} className="mx-auto overflow-hidden bg-white shadow-md">{preview.type==='hotel_voucher'?<VoucherPreview document={preview}/>:<ItineraryPreview document={preview}/>}</div></section>
+      <section className="overflow-hidden rounded-2xl border border-slate-200 bg-slate-100 p-3 sm:p-5"><div className="mb-4 flex items-center justify-between"><h2 className="text-sm font-bold text-slate-800">Guest PDF preview</h2><span className="text-xs text-slate-500">A4 portrait · Price-free</span></div><div ref={previewRef} className="mx-auto overflow-hidden bg-white shadow-md">{preview.type==='hotel_voucher'?<VoucherPreview document={preview}/>:isServiceVoucher(preview.type)?<ServiceVoucherPreview document={preview}/>:<ItineraryPreview document={preview}/>}</div></section>
       </div>
     </div>
   </main>;

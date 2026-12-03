@@ -1,0 +1,60 @@
+rules_version = '2';
+service cloud.firestore {
+ match /databases/{database}/documents {
+  // Candidate: canonical UID profiles must be verified before deployment.
+  function signed() { return request.auth != null; }
+  function profile() { return get(/databases/$(database)/documents/users/$(request.auth.uid)).data; }
+  function active() { return signed() && exists(/databases/$(database)/documents/users/$(request.auth.uid)) && profile().get('active',false) == true; }
+  function role() { return profile().get('role',''); }
+  function admin() { return active() && role() in ['admin','super_admin']; }
+  function manager() { return active() && role() == 'manager'; }
+  function finance() { return active() && role() == 'finance'; }
+  function staff() { return active() && role() != 'telecaller'; }
+  function own(d) { return signed() && (d.get('uid','') == request.auth.uid || d.get('createdByUid','') == request.auth.uid || d.get('ownerUid','') == request.auth.uid || d.get('assignedToUid','') == request.auth.uid || d.get('accountManagerUid','') == request.auth.uid || d.get('relationshipManagerUid','') == request.auth.uid); }
+  function lead(id) { return get(/databases/$(database)/documents/leads/$(id)).data; }
+  function leadRead(id) { return staff() && (admin() || manager() || finance() || own(lead(id))); }
+  function leadWrite(id) { return staff() && (admin() || manager() || lead(id).get('assignedToUid','') == request.auth.uid); }
+  function money(id) { return leadRead(id) && (admin() || finance()); }
+  function published(d) { return d.get('status','') == 'published' && d.get('active',false) == true; }
+  match /users/{id} {
+   allow get: if signed() && (id == request.auth.uid || resource.data.get('uid','') == request.auth.uid || admin());
+   allow list: if admin() || (signed() && resource.data.get('uid','') == request.auth.uid);
+   allow write: if false; // Admin SDK only, including role changes.
+  }
+  match /employees/{id} { allow read: if admin() || (active() && id == request.auth.uid); }
+  match /counters/{id} { allow read,write: if admin(); }
+  match /attendance/{id} { allow read: if admin() || (active() && resource.data.get('uid','') == request.auth.uid); allow create: if admin() || (active() && request.resource.data.get('uid','') == request.auth.uid); allow update: if admin() || (active() && resource.data.get('uid','') == request.auth.uid && request.resource.data.get('uid','') == request.auth.uid); }
+  match /leaves/{id} { allow read: if admin() || (active() && resource.data.get('uid','') == request.auth.uid); allow create: if active() && request.resource.data.get('uid','') == request.auth.uid; allow update: if admin(); }
+  match /regularizations/{id} { allow read: if admin() || (active() && resource.data.get('uid','') == request.auth.uid); allow create: if active() && request.resource.data.get('uid','') == request.auth.uid; allow update: if admin(); }
+  match /destinations/{id} { allow read: if published(resource.data) || active(); allow write: if admin(); }
+  match /destinationActivities/{id} { allow read: if published(resource.data) || active(); allow write: if admin(); }
+  match /destination_enquiries/{id} { allow read,write: if admin(); }
+  match /travelAgents/{id} { allow read: if admin() || manager() || (active() && own(resource.data)); allow create,update,delete: if admin(); }
+  match /leads/{id} { allow read: if staff() && (admin() || manager() || finance() || own(resource.data)); allow create: if staff() && request.resource.data.get('createdByUid','') == request.auth.uid; allow update: if leadWrite(id) && (admin() || !request.resource.data.diff(resource.data).affectedKeys().hasAny(['createdByUid','assignedToUid','ownerUid','businessAttribution','financialSnapshot','paymentSummary'])); }
+  match /leads/{id}/timeline/{entry} { allow read: if leadRead(id); allow create: if leadWrite(id); }
+  match /leads/{id}/followups/{entry} { allow read: if leadRead(id); allow create,update: if leadWrite(id); }
+  match /leads/{id}/quotations/{entry} { allow read: if leadRead(id); allow create,update: if leadWrite(id); }
+  match /leads/{id}/vendorRequests/{entry} { allow read: if leadRead(id); allow create,update: if leadWrite(id); }
+  match /leads/{id}/vendorRequests/{entry}/vendorQuotes/{quote} { allow read: if leadRead(id); allow create,update: if leadWrite(id); }
+  match /leads/{id}/customerPayments/{entry} { allow read: if money(id); allow create,update: if money(id); }
+  match /leads/{id}/vendorPayments/{entry} { allow read: if money(id); allow create,update: if money(id); }
+  match /leads/{id}/paymentVoidAudit/{entry} { allow read: if money(id); allow create: if admin(); }
+  // Writes withheld until document schema and revision transitions are tested.
+  match /leads/{id}/bookingDocuments/{entry} { allow read: if leadRead(id); allow write: if false; }
+  match /agentImportJobs/{job}/{path=**} { allow read,write: if false; } // Callable Admin SDK only.
+  match /documents/{id} { allow read: if staff(); allow write: if admin(); match /versions/{v} { allow read: if staff(); allow write: if admin(); } }
+  match /{name}/{id} {
+   allow read: if name in ['communicationTemplates','templateCategories','asset_categories','holidays'] && active();
+   allow read: if name in ['clients','vendors','vendor_documents'] && staff();
+   allow read: if name in ['engagements','engagementTasks','meetings','productivityPulses','workActivityEvents','workTasks','travelAgentAssignments','templateUsageLogs','smartSuggestionLogs'] && (admin() || manager() || (active() && own(resource.data)));
+   allow create: if name in ['engagements','engagementTasks','meetings','productivityPulses','workActivityEvents','workTasks','templateUsageLogs','smartSuggestionLogs'] && active() && own(request.resource.data);
+   allow update: if name in ['engagementTasks','meetings','workTasks'] && active() && own(resource.data) && own(request.resource.data);
+   allow read: if name in ['travelAgentInvoices','vendorInvoices','invoiceSequences','leadVendorPayments'] && (admin() || finance());
+   allow create,update: if name in ['travelAgentInvoices','vendorInvoices','invoiceSequences','leadVendorPayments'] && (admin() || finance());
+   allow read: if name in ['accessAuditLogs','meetingNotificationLogs'] && admin();
+   allow read: if name == 'settings' && (admin() || (active() && id in ['branding','communication','engagementProductivity']));
+   allow write: if admin() && name in ['communicationTemplates','templateCategories','asset_categories','holidays','clients','vendors','vendor_documents','engagements','engagementTasks','meetings','travelAgentAssignments','settings','workTasks'];
+  }
+  match /{document=**} { allow read,write: if false; }
+ }
+}
